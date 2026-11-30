@@ -184,7 +184,27 @@ cd F:\Marketcard\host
 .\run.bat
 ```
 
-Cách 2 – NetBeans (bản mới, mục nằm trong nhóm **Java with Ant**):
+Cách 2 – NetBeans.
+
+> **Lưu ý – lấy code từ GitHub về thì KHÔNG tạo project mới.**
+> Thư mục `host` đã có sẵn project NetBeans (`build.xml`, `nbproject/`). Nếu chọn *New Project* với
+> thư mục này, NetBeans báo lỗi:
+> *"Cannot place the project in a project folder that already contains NetBeans project."*
+> Cách làm đúng là **mở** project có sẵn:
+>
+> 1. **File → Open Project** (Ctrl + Shift + O) → chọn thư mục `...\Marketcard\host`
+>    (có biểu tượng cốc cà phê) → **Open Project**. Thư viện, main class và encoding đã được cấu hình sẵn.
+> 2. Nếu project hiện chữ đỏ hoặc có thông báo *Resolve Project Problems* (thường do máy dùng JDK cũ hơn
+>    JDK lúc tạo project): chuột phải project → **Properties** → **Libraries** chọn *Java Platform* đang có trên máy,
+>    **Sources** đặt *Source/Binary Format* ≤ phiên bản JDK đó (vd `17`).
+> 3. (Nên làm) **Properties → Run** → *Working Directory* = thư mục `host` trên máy đó (thiết lập này lưu
+>    trong `nbproject/private/` nên không đi theo GitHub).
+> 4. Chạy máy ảo JCIDE rồi bấm **Run Project (F6)**.
+>
+> Chỉ làm các bước tạo mới bên dưới khi thư mục `host` **chưa có** `nbproject/` (vd tự chép mã nguồn sang
+> không kèm cấu hình NetBeans).
+
+Tạo project mới (bản NetBeans mới, mục nằm trong nhóm **Java with Ant**):
 
 1. **File → New Project** → ở *Categories* bấm mũi tên mở **Java with Ant** → chọn
    **Java Project with Existing Sources** → **Next** (lần đầu NetBeans có thể kích hoạt tính năng Java SE, chờ xong).
