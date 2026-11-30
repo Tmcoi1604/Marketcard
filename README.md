@@ -235,6 +235,32 @@ Tạo project mới (bản NetBeans mới, mục nằm trong nhóm **Java with A
 > Khởi động lại máy ảo JCIDE sẽ tạo lại thẻ trắng (thẻ cũ trong CSDL vẫn còn, cứ phát hành thẻ mới).
 > Muốn xóa sạch dữ liệu máy trạm: xóa `host/data/marketcard.db`.
 
+### 6.6 Xử lý lỗi thường gặp
+
+**Bấm "Kết nối" báo "Không có thẻ trong đầu đọc …"**
+
+JCIDE tạo sẵn các đầu đọc ảo (`JAVACOS Virtual Contact Reader 0`, `JAVACOS Virtual Contactless Reader 1`…),
+nhưng **chỉ cắm thẻ ảo khi đang chạy phiên Run/Debug**. Danh sách đầu đọc vẫn hiện đủ ngay cả khi chưa có thẻ.
+
+1. Mở JCIDE → mở project applet → **Build** → bấm **Run** (hoặc **Debug**). Giữ JCIDE mở, không bấm Stop.
+2. Trong phần mềm bấm **Làm mới**: đầu đọc đang có thẻ sẽ được chọn sẵn (thường là
+   `JAVACOS Virtual Contact Reader 0`, **không phải** *Contactless*), nhật ký ghi "Đầu đọc đang có thẻ: …".
+3. Bấm **Kết nối**. Nếu lỡ chọn đầu đọc không có thẻ, phần mềm tự chuyển sang đầu đọc đang có thẻ.
+
+Nếu vẫn báo không có thẻ: kiểm tra Debug Shell của JCIDE có đang chạy không, và đã chạy lệnh `/select 11223344550000`
+thử được chưa (mục 6.3). Bấm **Stop** trong JCIDE là rút thẻ ra.
+
+**Các dòng log trong cửa sổ Output của NetBeans – không phải lỗi**
+
+| Dòng log | Ý nghĩa |
+|---|---|
+| `Note: ... uses or overrides a deprecated API` | Cảnh báo biên dịch, không ảnh hưởng chạy (đã sửa trong bản mới). |
+| `SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder"` | Thư viện log của sqlite-jdbc không có bộ ghi log → tự tắt log. Vô hại. |
+| `WARNING: A restricted method in java.lang.System has been called` … `--enable-native-access` | JDK 24 trở lên cảnh báo khi sqlite-jdbc nạp thư viện native. Vô hại. Muốn tắt: **Properties → Run → VM Options** = `--enable-native-access=ALL-UNNAMED`. |
+
+**Lấy bản code mới**: nếu tải bằng nút *Download ZIP* (thư mục `Marketcard-main`) thì phải tải lại ZIP;
+nếu dùng `git clone` thì chạy `git pull` trong thư mục project.
+
 ## 7. Kiểm thử đã thực hiện
 
 Applet đã được chạy thử trên một bộ giả lập API Java Card (dùng JCA của JDK), điều khiển bằng chính

@@ -68,7 +68,7 @@ public final class Ui {
     public static final Font FONT_BIG = new Font("Segoe UI", Font.BOLD, 28);
     public static final Font FONT_MONO = new Font("Consolas", Font.PLAIN, 12);
 
-    private static final NumberFormat MONEY = NumberFormat.getIntegerInstance(new Locale("vi", "VN"));
+    private static final NumberFormat MONEY = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN"));
 
     public static String money(long v) {
         return MONEY.format(v) + " đ";

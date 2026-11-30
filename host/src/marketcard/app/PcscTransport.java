@@ -46,6 +46,25 @@ public class PcscTransport implements CardTransport {
         return names;
     }
 
+    /** Ten dau doc dau tien dang co the (null neu khong co). */
+    public static String readerWithCard() {
+        try {
+            for (CardTerminal t : TerminalFactory.getDefault().terminals().list()) {
+                if (t.isCardPresent()) {
+                    return t.getName();
+                }
+            }
+        } catch (Exception ignored) {
+            // khong co dich vu PC/SC
+        }
+        return null;
+    }
+
+    /**
+     * Mo ket noi toi dau doc da chon. Neu dau doc do khong co the (vd chon nham
+     * "Contactless Reader" trong khi JCIDE cam the ao vao "Contact Reader"),
+     * tu dong chuyen sang dau doc dang co the.
+     */
     public static PcscTransport open(String readerName) throws Exception {
         TerminalFactory factory = TerminalFactory.getDefault();
         List<CardTerminal> terminals = factory.terminals().list();
@@ -62,7 +81,19 @@ public class PcscTransport implements CardTransport {
             }
         }
         if (!chosen.isCardPresent()) {
-            throw new Exception("Không có thẻ trong đầu đọc: " + chosen.getName());
+            for (CardTerminal t : terminals) {
+                if (t.isCardPresent()) {
+                    return new PcscTransport(t);
+                }
+            }
+            StringBuilder names = new StringBuilder();
+            for (CardTerminal t : terminals) {
+                names.append("\n  • ").append(t.getName());
+            }
+            throw new Exception("Không có thẻ trong đầu đọc nào:" + names + "\n\n"
+                    + "Máy ảo JCIDE chỉ cắm thẻ ảo khi đang chạy phiên Run/Debug.\n"
+                    + "Hãy mở JCIDE → Build applet → bấm Run (hoặc Debug), đợi Debug Shell báo sẵn sàng,\n"
+                    + "rồi bấm \"Làm mới\" và \"Kết nối\" lại.");
         }
         return new PcscTransport(chosen);
     }
