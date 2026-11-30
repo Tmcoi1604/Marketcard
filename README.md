@@ -237,18 +237,25 @@ Tạo project mới (bản NetBeans mới, mục nằm trong nhóm **Java with A
 
 ### 6.6 Xử lý lỗi thường gặp
 
-**Bấm "Kết nối" báo "Không có thẻ trong đầu đọc …"**
+**Bấm "Kết nối" báo "Không kết nối được thẻ ở đầu đọc nào" / "No card present"**
 
 JCIDE tạo sẵn các đầu đọc ảo (`JAVACOS Virtual Contact Reader 0`, `JAVACOS Virtual Contactless Reader 1`…),
-nhưng **chỉ cắm thẻ ảo khi đang chạy phiên Run/Debug**. Danh sách đầu đọc vẫn hiện đủ ngay cả khi chưa có thẻ.
+nhưng **chỉ nối máy ảo vào đầu đọc PC/SC khi đang chạy phiên Run/Debug**. Danh sách đầu đọc vẫn hiện đủ ngay cả khi chưa có thẻ.
+
+> Lệnh `/select`, `/send` gõ trong Debug Shell đi **thẳng vào máy ảo**, không qua PC/SC. Vì vậy Debug Shell
+> chạy được lệnh vẫn **chưa chắc** phần mềm ngoài (MarketCard) kết nối được.
 
 1. Mở JCIDE → mở project applet → **Build** → bấm **Run** (hoặc **Debug**). Giữ JCIDE mở, không bấm Stop.
-2. Trong phần mềm bấm **Làm mới**: đầu đọc đang có thẻ sẽ được chọn sẵn (thường là
-   `JAVACOS Virtual Contact Reader 0`, **không phải** *Contactless*), nhật ký ghi "Đầu đọc đang có thẻ: …".
-3. Bấm **Kết nối**. Nếu lỡ chọn đầu đọc không có thẻ, phần mềm tự chuyển sang đầu đọc đang có thẻ.
+2. Cuộn **lên đầu** Debug Shell: phải có dòng màu xanh **`You can send apdu with PC/SC interface now`**
+   (như hình bước 6 trong Connect.pdf). Đây mới là dấu hiệu máy ảo đã cắm vào đầu đọc PC/SC.
+   - Nếu thấy `Connect ... port failed. Please disconnect JAVACOS Virtual ...`: có chương trình khác đang giữ
+     đầu đọc ảo (pyApduTool, một cửa sổ MarketCard khác…). Tắt chương trình đó (hoặc bấm *Ngắt kết nối* trong
+     MarketCard), bấm **Stop** rồi **Run** lại trong JCIDE.
+3. Trong MarketCard bấm **Làm mới** (tự chọn `JAVACOS Virtual Contact Reader 0`, **không phải** *Contactless*)
+   rồi **Kết nối**. Phần mềm kết nối thật vào đầu đọc đã chọn (giống `terminal.connect("T=0")` trong Connect.pdf),
+   không được thì tự thử các đầu đọc còn lại, và báo lỗi cụ thể của từng đầu đọc.
 
-Nếu vẫn báo không có thẻ: kiểm tra Debug Shell của JCIDE có đang chạy không, và đã chạy lệnh `/select 11223344550000`
-thử được chưa (mục 6.3). Bấm **Stop** trong JCIDE là rút thẻ ra.
+Bấm **Stop** trong JCIDE là rút thẻ ra; khởi động lại phiên Run là thẻ trắng mới.
 
 **Các dòng log trong cửa sổ Output của NetBeans – không phải lỗi**
 

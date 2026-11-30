@@ -46,11 +46,21 @@ public class PcscTransport implements CardTransport {
         return names;
     }
 
-    /** Ten dau doc dau tien dang co the (null neu khong co). */
-    public static String readerWithCard() {
+    /**
+     * Dau doc nen chon san: dau doc bao co the; neu khong co thi dau doc tiep xuc
+     * ("Contact Reader", khong phai "Contactless") - noi JCIDE thuong cam the ao.
+     * Luu y: dau doc ao cua JCIDE co the bao isCardPresent() = false du van ket noi duoc.
+     */
+    public static String preferredReader() {
         try {
-            for (CardTerminal t : TerminalFactory.getDefault().terminals().list()) {
-                if (t.isCardPresent()) {
+            List<CardTerminal> list = TerminalFactory.getDefault().terminals().list();
+            for (CardTerminal t : list) {
+                if (isPresent(t)) {
+                    return t.getName();
+                }
+            }
+            for (CardTerminal t : list) {
+                if (isContact(t)) {
                     return t.getName();
                 }
             }
@@ -61,9 +71,9 @@ public class PcscTransport implements CardTransport {
     }
 
     /**
-     * Mo ket noi toi dau doc da chon. Neu dau doc do khong co the (vd chon nham
-     * "Contactless Reader" trong khi JCIDE cam the ao vao "Contact Reader"),
-     * tu dong chuyen sang dau doc dang co the.
+     * Mo ket noi: thu KET NOI THAT (terminal.connect nhu Connect.pdf) vao dau doc da chon,
+     * neu that bai thi thu lan luot cac dau doc con lai (uu tien dau doc tiep xuc).
+     * Khong dua vao isCardPresent() vi dau doc ao co the bao sai.
      */
     public static PcscTransport open(String readerName) throws Exception {
         TerminalFactory factory = TerminalFactory.getDefault();
@@ -71,31 +81,51 @@ public class PcscTransport implements CardTransport {
         if (terminals.isEmpty()) {
             throw new Exception("Không tìm thấy đầu đọc thẻ nào. Hãy chạy máy ảo JCIDE / cắm đầu đọc.");
         }
-        CardTerminal chosen = terminals.get(0);
-        if (readerName != null) {
-            for (CardTerminal t : terminals) {
-                if (t.getName().equals(readerName)) {
-                    chosen = t;
-                    break;
-                }
+        List<CardTerminal> order = new ArrayList<>();
+        for (CardTerminal t : terminals) {
+            if (t.getName().equals(readerName)) {
+                order.add(t);
             }
         }
-        if (!chosen.isCardPresent()) {
-            for (CardTerminal t : terminals) {
-                if (t.isCardPresent()) {
-                    return new PcscTransport(t);
-                }
+        for (CardTerminal t : terminals) {
+            if (!order.contains(t) && isContact(t)) {
+                order.add(t);
             }
-            StringBuilder names = new StringBuilder();
-            for (CardTerminal t : terminals) {
-                names.append("\n  • ").append(t.getName());
-            }
-            throw new Exception("Không có thẻ trong đầu đọc nào:" + names + "\n\n"
-                    + "Máy ảo JCIDE chỉ cắm thẻ ảo khi đang chạy phiên Run/Debug.\n"
-                    + "Hãy mở JCIDE → Build applet → bấm Run (hoặc Debug), đợi Debug Shell báo sẵn sàng,\n"
-                    + "rồi bấm \"Làm mới\" và \"Kết nối\" lại.");
         }
-        return new PcscTransport(chosen);
+        for (CardTerminal t : terminals) {
+            if (!order.contains(t)) {
+                order.add(t);
+            }
+        }
+        StringBuilder errors = new StringBuilder();
+        for (CardTerminal t : order) {
+            try {
+                return new PcscTransport(t);
+            } catch (Exception e) {
+                errors.append("\n  • ").append(t.getName()).append(": ").append(e.getMessage());
+            }
+        }
+        throw new Exception("Không kết nối được thẻ ở đầu đọc nào:" + errors + "\n\n"
+                + "Kiểm tra trong JCIDE:\n"
+                + "  1. Đã Build và bấm Run (hoặc Debug), không bấm Stop.\n"
+                + "  2. Debug Shell phải in dòng \"You can send apdu with PC/SC interface now\".\n"
+                + "     Nếu thấy \"Connect ... port failed. Please disconnect JAVACOS Virtual ...\" thì\n"
+                + "     hãy tắt chương trình khác đang giữ đầu đọc (pyApduTool, bản MarketCard khác...),\n"
+                + "     bấm Stop rồi Run lại.\n"
+                + "Sau đó bấm \"Làm mới\" và \"Kết nối\" lại.");
+    }
+
+    private static boolean isContact(CardTerminal t) {
+        String n = t.getName().toLowerCase();
+        return n.contains("contact") && !n.contains("contactless");
+    }
+
+    private static boolean isPresent(CardTerminal t) {
+        try {
+            return t.isCardPresent();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Override

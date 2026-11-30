@@ -1011,13 +1011,11 @@ public class MainFrame extends JFrame {
             log("Không tìm thấy đầu đọc PC/SC. Hãy mở JCIDE và chạy máy ảo (Run/Debug) rồi bấm \"Làm mới\".");
             return;
         }
-        // Chon san dau doc dang co the (JCIDE thuong cam the ao vao "Contact Reader 0")
-        String withCard = PcscTransport.readerWithCard();
-        if (withCard != null) {
-            cbReader.setSelectedItem(withCard);
-            log("Đầu đọc đang có thẻ: " + withCard);
-        } else {
-            log("Chưa đầu đọc nào có thẻ. Hãy bấm Run/Debug trong JCIDE rồi bấm \"Làm mới\".");
+        // Chon san dau doc phu hop (JCIDE thuong cam the ao vao "Contact Reader 0")
+        String preferred = PcscTransport.preferredReader();
+        if (preferred != null) {
+            cbReader.setSelectedItem(preferred);
+            log("Đầu đọc được chọn: " + preferred);
         }
     }
 
