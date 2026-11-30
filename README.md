@@ -161,8 +161,13 @@ Tải 2 file từ Maven Central và đặt vào `host/lib/`:
 2. Tạo package `marketcard` với **Package AID** `1122334455 00`.
 3. Tạo applet `MarketCardApplet` với **Applet AID** `1122334455 0000`.
 4. Thay nội dung file applet bằng [applet/src/marketcard/MarketCardApplet.java](applet/src/marketcard/MarketCardApplet.java).
-5. **Build** (biên dịch) → bấm **Run/Debug** để khởi động máy ảo; JCIDE tự cài applet và mở đầu đọc ảo.
-6. (Kiểm tra nhanh trong Debug Shell của JCIDE)
+5. **Bật cầu nối PC/SC (bắt buộc để phần mềm máy tính kết nối được):** menu **Tool → IDE Config**
+   (một số bản ghi là *IDE Options*) → tick **Enable PCSC Interface** → OK.
+   Máy phải cài driver đầu đọc ảo (Start menu → **SdtPcsc_Install**, chạy *Run as administrator*);
+   nếu phần mềm đã liệt kê được `JAVACOS Virtual Contact Reader 0` thì driver đã có.
+6. **Build** (biên dịch) → bấm **Run/Debug** để khởi động máy ảo; JCIDE tự cài applet.
+   Debug Shell phải in dòng xanh **`You can send apdu with PC/SC interface now`**.
+7. (Kiểm tra nhanh trong Debug Shell của JCIDE)
    ```
    /select 11223344550000        → 90 00
    /send B013000016              → trạng thái thẻ (byte đầu 00 = thẻ trắng) + 90 00
@@ -248,6 +253,9 @@ nhưng **chỉ nối máy ảo vào đầu đọc PC/SC khi đang chạy phiên 
 1. Mở JCIDE → mở project applet → **Build** → bấm **Run** (hoặc **Debug**). Giữ JCIDE mở, không bấm Stop.
 2. Cuộn **lên đầu** Debug Shell: phải có dòng màu xanh **`You can send apdu with PC/SC interface now`**
    (như hình bước 6 trong Connect.pdf). Đây mới là dấu hiệu máy ảo đã cắm vào đầu đọc PC/SC.
+   - **Không có dòng này** → chưa bật cầu nối: **Tool → IDE Config → tick `Enable PCSC Interface`** → OK,
+     bấm **Stop** rồi **Run** lại (theo mục 6 "Virtual card reader" trong hướng dẫn của JCIDE:
+     `C:\JavaCardKit\SDK\Tools\JCIDE\help\tutorial\tutorial.htm`).
    - Nếu thấy `Connect ... port failed. Please disconnect JAVACOS Virtual ...`: có chương trình khác đang giữ
      đầu đọc ảo (pyApduTool, một cửa sổ MarketCard khác…). Tắt chương trình đó (hoặc bấm *Ngắt kết nối* trong
      MarketCard), bấm **Stop** rồi **Run** lại trong JCIDE.
