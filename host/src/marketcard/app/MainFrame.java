@@ -75,7 +75,7 @@ public class MainFrame extends JFrame {
     private final JButton btnConnect = Ui.button("Kết nối", Ui.ACCENT);
     private final JLabel chipConn = Ui.chip("○ Chưa kết nối", Ui.GRAY);
     private final JLabel chipCard = Ui.chip("Thẻ: —", Ui.GRAY);
-    private final JLabel chipRsa = Ui.chip("RSA: —", Ui.GRAY);
+    private final JLabel chipRsa = Ui.chip("Xác thực: —", Ui.GRAY);
     private final JLabel chipPin = Ui.chip("PIN: —", Ui.GRAY);
     private final JLabel chipLock = Ui.chip("", Ui.DANGER);
     private final JLabel lblBusy = new JLabel(" ");
@@ -120,7 +120,7 @@ public class MainFrame extends JFrame {
 
     // ---- lich su ----
     private final DefaultTableModel txModel = readOnlyModel("#", "Thời gian", "Loại", "Số tiền", "Số dư sau",
-            "Trạng thái", "Chữ ký RSA", "Ghi chú");
+            "Trạng thái", "Xác thực", "Ghi chú");
     private final DefaultTableModel notiModel = readOnlyModel("Thời gian", "Tiêu đề", "Nội dung");
 
     // ---- nhat ky APDU ----
@@ -196,7 +196,7 @@ public class MainFrame extends JFrame {
         JLabel t1 = new JLabel("MARKETCARD");
         t1.setFont(new Font("Segoe UI", Font.BOLD, 24));
         t1.setForeground(Color.WHITE);
-        JLabel t2 = new JLabel("Thẻ thanh toán siêu thị • Java Card • PIN • AES • RSA");
+        JLabel t2 = new JLabel("Thẻ thanh toán siêu thị");
         t2.setFont(Ui.FONT);
         t2.setForeground(new Color(0xD1FAE5));
         titles.add(t1);
@@ -257,10 +257,8 @@ public class MainFrame extends JFrame {
         Ui.addRow(form, 4, "Địa chỉ", isAddress);
         left.add(form, BorderLayout.NORTH);
         JLabel note = new JLabel("<html><div style='width:420px;color:#64748B'>"
-                + "Thông tin cá nhân và ảnh được <b>mã hóa AES-128</b> ngay trên thẻ bằng khóa dữ liệu, "
-                + "khóa này lại được bảo vệ bởi khóa sinh ra từ mã PIN. Khi phát hành, thẻ tự sinh "
-                + "<b>cặp khóa RSA-1024</b>; khóa công khai được lưu vào CSDL để xác thực thẻ và "
-                + "kiểm tra chữ ký biên lai.</div></html>");
+                + "Thông tin cá nhân và ảnh của khách hàng được bảo mật trên thẻ và chỉ có thể xem "
+                + "sau khi nhập đúng mã PIN.</div></html>");
         note.setFont(Ui.FONT);
         note.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
         left.add(note, BorderLayout.CENTER);
@@ -339,7 +337,7 @@ public class MainFrame extends JFrame {
             return;
         }
         byte[] photo = issuePhoto;
-        runCard("Đang khởi tạo thẻ và sinh khóa RSA…", () -> {
+        runCard("Đang phát hành thẻ…", () -> {
             String id = card.initCard(pin, info);
             if (photo != null) {
                 card.uploadPhoto(photo);
@@ -360,7 +358,7 @@ public class MainFrame extends JFrame {
             log("Phát hành thẻ thành công. Mã thẻ: " + status.cardId);
             notifyUser("Phát hành thẻ thành công",
                     "Khách hàng: " + info.fullName + "\nMã thẻ: " + status.cardId
-                    + "\nKhóa công khai RSA đã được lưu vào CSDL.", TrayIcon.MessageType.INFO, true);
+                    + "\nThẻ đã sẵn sàng sử dụng.", TrayIcon.MessageType.INFO, true);
             clearIssueForm();
         });
     }
@@ -409,7 +407,7 @@ public class MainFrame extends JFrame {
         left.add(Box.createVerticalStrut(18));
         left.add(btns);
 
-        JPanel right = Ui.card("Thông tin cá nhân (lưu mã hóa AES trên thẻ)");
+        JPanel right = Ui.card("Thông tin cá nhân");
         right.setLayout(new BorderLayout());
         JPanel form = Ui.form();
         Ui.addRow(form, 0, "Mã khách hàng", acCode);
@@ -514,12 +512,12 @@ public class MainFrame extends JFrame {
         if (p == null) {
             return;
         }
-        runCard("Đang ghi ảnh (mã hóa AES) xuống thẻ…", () -> {
+        runCard("Đang lưu ảnh xuống thẻ…", () -> {
             card.uploadPhoto(p);
             return card.downloadPhoto();
         }, photo -> {
             showPhoto(acPhoto, photo, 150, 190);
-            info("Đã cập nhật ảnh chủ thẻ (" + p.length + " byte).");
+            info("Đã cập nhật ảnh chủ thẻ.");
         });
     }
 
@@ -795,7 +793,7 @@ public class MainFrame extends JFrame {
         sb.append("<tr><td>Số dư còn lại</td><td align='right'>").append(Ui.money(r.newBalance))
                 .append("</td></tr></table>");
         sb.append("<p>Số giao dịch trên thẻ: #").append(r.txCounter).append("<br>");
-        sb.append("Chữ ký RSA của thẻ: ").append(sigText(r.signatureValid)).append("</p>");
+        sb.append("Xác thực thẻ: ").append(sigText(r.signatureValid)).append("</p>");
         sb.append("</div></html>");
         JOptionPane.showMessageDialog(this, sb.toString(), "Biên lai", JOptionPane.PLAIN_MESSAGE);
     }
@@ -827,7 +825,7 @@ public class MainFrame extends JFrame {
         btn.setAlignmentX(Component.LEFT_ALIGNMENT);
         btn.addActionListener(e -> topUp());
         JLabel hint = new JLabel("<html><div style='width:400px;color:#64748B'>Mỗi lần nạp tiền đều yêu cầu "
-                + "chủ thẻ nhập mã PIN.<br>Thẻ tự cộng tiền và ký biên lai bằng khóa bí mật RSA.</div></html>");
+                + "chủ thẻ nhập mã PIN.</div></html>");
         hint.setFont(Ui.FONT);
         hint.setAlignmentX(Component.LEFT_ALIGNMENT);
 
@@ -882,7 +880,7 @@ public class MainFrame extends JFrame {
                 acBalance.setText(Ui.money(r.newBalance));
             }
             notifyUser("Nạp tiền thành công", "Đã nạp " + Ui.money(amt) + ". Số dư mới: "
-                    + Ui.money(r.newBalance) + "\nChữ ký RSA: " + sigTextPlain(r.signatureValid),
+                    + Ui.money(r.newBalance) + "\nXác thực thẻ: " + sigTextPlain(r.signatureValid),
                     TrayIcon.MessageType.INFO, true);
             loadHistory();
         }, e -> {
@@ -965,7 +963,7 @@ public class MainFrame extends JFrame {
     //  NHAT KY APDU
     // =====================================================================
     private JComponent buildLogPanel() {
-        JPanel p = Ui.card("Nhật ký APDU");
+        JPanel p = Ui.card("Nhật ký hoạt động");
         p.setLayout(new BorderLayout());
         logArea.setEditable(false);
         logArea.setFont(Ui.FONT_MONO);
@@ -1008,7 +1006,7 @@ public class MainFrame extends JFrame {
             cbReader.addItem(r);
         }
         if (cbReader.getItemCount() == 0) {
-            log("Không tìm thấy đầu đọc PC/SC. Hãy mở JCIDE và chạy máy ảo (Run/Debug) rồi bấm \"Làm mới\".");
+            log("Không tìm thấy đầu đọc thẻ. Hãy kiểm tra kết nối đầu đọc rồi bấm \"Làm mới\".");
             return;
         }
         // Chon san dau doc phu hop (JCIDE thuong cam the ao vao "Contact Reader 0")
@@ -1053,12 +1051,12 @@ public class MainFrame extends JFrame {
             if (!status.issued) {
                 log("Thẻ trắng – vào tab \"Phát hành thẻ\" để khởi tạo.");
             } else if (cardPub == null) {
-                error("Thẻ " + status.cardId + " chưa được đăng ký trong CSDL của siêu thị.\n"
-                        + "Không thể xác thực RSA nên không cho phép giao dịch.");
+                error("Thẻ " + status.cardId + " chưa được đăng ký trong hệ thống của siêu thị.\n"
+                        + "Không thể xác thực thẻ nên không cho phép giao dịch.");
             } else if (!authentic) {
-                error("CẢNH BÁO: Thẻ KHÔNG vượt qua xác thực RSA (có thể là thẻ giả).");
+                error("CẢNH BÁO: Thẻ KHÔNG vượt qua xác thực (có thể là thẻ giả).");
             } else {
-                log("Xác thực RSA thành công – thẻ hợp lệ.");
+                log("Xác thực thẻ thành công – thẻ hợp lệ.");
             }
         });
     }
@@ -1118,8 +1116,9 @@ public class MainFrame extends JFrame {
             }
             refreshStatus();
         } else {
-            log("Lỗi: " + e);
-            error(e.getMessage() == null ? e.toString() : e.getMessage());
+            e.printStackTrace();
+            log("Đã xảy ra lỗi. Vui lòng kiểm tra kết nối thẻ và thử lại.");
+            error("Đã xảy ra lỗi. Vui lòng kiểm tra kết nối thẻ và thử lại.");
         }
     }
 
@@ -1130,7 +1129,7 @@ public class MainFrame extends JFrame {
         runCard("Đang đọc trạng thái thẻ…", card::getStatus, s -> {
             status = s;
             updateChips();
-        }, e -> log("Không đọc được trạng thái: " + e.getMessage()));
+        }, e -> log("Không đọc được trạng thái thẻ."));
     }
 
     private void updateChips() {
@@ -1139,20 +1138,20 @@ public class MainFrame extends JFrame {
         btnConnect.setText(conn ? "Ngắt kết nối" : "Kết nối");
         if (!conn || status == null) {
             Ui.setChip(chipCard, "Thẻ: —", Ui.GRAY);
-            Ui.setChip(chipRsa, "RSA: —", Ui.GRAY);
+            Ui.setChip(chipRsa, "Xác thực: —", Ui.GRAY);
             Ui.setChip(chipPin, "PIN: —", Ui.GRAY);
         } else if (!status.issued) {
             Ui.setChip(chipCard, "Thẻ trắng (chưa phát hành)", Ui.ACCENT);
-            Ui.setChip(chipRsa, "RSA: —", Ui.GRAY);
+            Ui.setChip(chipRsa, "Xác thực: —", Ui.GRAY);
             Ui.setChip(chipPin, "PIN: chưa đặt", Ui.GRAY);
         } else {
             Ui.setChip(chipCard, "Thẻ: " + status.cardId, Ui.INFO);
             if (authentic) {
-                Ui.setChip(chipRsa, "RSA: Thẻ hợp lệ", Ui.OK);
+                Ui.setChip(chipRsa, "Thẻ hợp lệ", Ui.OK);
             } else if (cardPub == null) {
-                Ui.setChip(chipRsa, "RSA: chưa đăng ký CSDL", Ui.ACCENT);
+                Ui.setChip(chipRsa, "Thẻ chưa đăng ký", Ui.ACCENT);
             } else {
-                Ui.setChip(chipRsa, "RSA: Thẻ KHÔNG hợp lệ", Ui.DANGER);
+                Ui.setChip(chipRsa, "Thẻ KHÔNG hợp lệ", Ui.DANGER);
             }
             if (loggedIn) {
                 Ui.setChip(chipPin, "Đã xác thực PIN", Ui.OK);
@@ -1202,7 +1201,7 @@ public class MainFrame extends JFrame {
             return false;
         }
         if (!authentic) {
-            error("Thẻ chưa vượt qua xác thực RSA với CSDL – không cho phép giao dịch.");
+            error("Thẻ chưa vượt qua xác thực – không cho phép giao dịch.");
             return false;
         }
         return true;
@@ -1237,7 +1236,7 @@ public class MainFrame extends JFrame {
         try {
             db.saveTransaction(cardId, type, amount, r, st, note, items);
         } catch (Exception e) {
-            log("Lỗi ghi CSDL: " + e.getMessage());
+            log("Không lưu được dữ liệu. Vui lòng thử lại.");
         }
     }
 
@@ -1292,7 +1291,6 @@ public class MainFrame extends JFrame {
         File f = fc.getSelectedFile();
         try {
             byte[] data = Ui.compressPhoto(f, SmartCardWork.PHOTO_MAX);
-            log("Ảnh đã nén: " + data.length + " byte");
             return data;
         } catch (Exception e) {
             error(e.getMessage());

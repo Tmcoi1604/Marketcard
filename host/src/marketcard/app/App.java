@@ -17,7 +17,8 @@ public class App {
             try {
                 db = new Database("data/marketcard.db");
             } catch (Exception e) {
-                JOptionPane.showMessageDialog(null, "Không mở được cơ sở dữ liệu:\n" + e.getMessage(),
+                e.printStackTrace();
+                JOptionPane.showMessageDialog(null, "Không thể khởi động ứng dụng. Vui lòng thử lại sau.",
                         "MarketCard", JOptionPane.ERROR_MESSAGE);
                 System.exit(1);
                 return;
