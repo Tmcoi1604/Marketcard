@@ -2,7 +2,9 @@ package marketcard.app;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Font;
 import javax.swing.BorderFactory;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -76,6 +78,47 @@ public final class PinDialog {
             }
             JOptionPane.showMessageDialog(parent, err, "Đổi mã PIN", JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    /**
+     * Hien ma PIN vua sinh cho chu the - DUY NHAT mot lan (PIN khong duoc luu o may tram,
+     * tren the chi luu bang bam). Chi dong duoc khi da tick xac nhan da ghi lai PIN.
+     */
+    public static void showIssued(Component parent, String cardId, String holder, String pin) {
+        JLabel big = new JLabel(pin.replaceAll("(\\d)(?=\\d)", "$1 "), JLabel.CENTER);
+        big.setFont(new Font(Font.MONOSPACED, Font.BOLD, 34));
+        big.setForeground(Ui.PRIMARY);
+        big.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Ui.PRIMARY, 2, true),
+                BorderFactory.createEmptyBorder(10, 24, 10, 24)));
+        JLabel info = new JLabel("<html><div style='width:340px'>"
+                + "Thẻ <b>" + esc(cardId) + "</b> của <b>" + esc(holder) + "</b> đã được phát hành.<br>"
+                + "Mã PIN ban đầu do hệ thống sinh ngẫu nhiên:</div></html>");
+        JLabel warn = new JLabel("<html><div style='width:340px;color:#64748B'>"
+                + "• Hãy giao mã này cho chủ thẻ. Mã chỉ hiển thị <b>một lần</b>, máy trạm không lưu lại.<br>"
+                + "• Chủ thẻ nên đổi PIN ở tab <b>Tài khoản chủ thẻ → Đổi mã PIN</b>.</div></html>");
+        JCheckBox ack = new JCheckBox("Chủ thẻ đã ghi nhớ / ghi lại mã PIN");
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        p.add(info, BorderLayout.NORTH);
+        p.add(big, BorderLayout.CENTER);
+        JPanel south = new JPanel(new BorderLayout(0, 8));
+        south.add(warn, BorderLayout.NORTH);
+        south.add(ack, BorderLayout.SOUTH);
+        p.add(south, BorderLayout.SOUTH);
+        while (true) {
+            JOptionPane.showMessageDialog(parent, p, "Mã PIN của thẻ mới", JOptionPane.PLAIN_MESSAGE);
+            if (ack.isSelected()) {
+                return;
+            }
+            JOptionPane.showMessageDialog(parent, "Hãy xác nhận chủ thẻ đã ghi lại mã PIN.\n"
+                    + "Sau khi đóng hộp thoại này, mã PIN sẽ không thể xem lại.",
+                    "Mã PIN của thẻ mới", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static void focusOnShow(JPasswordField pf) {

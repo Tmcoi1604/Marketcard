@@ -39,7 +39,6 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
@@ -86,8 +85,6 @@ public class MainFrame extends JFrame {
     private final JTextField isDob = Ui.field(22);
     private final JTextField isPhone = Ui.field(22);
     private final JTextField isAddress = Ui.field(22);
-    private final JPasswordField isPin = Ui.pinField();
-    private final JPasswordField isPin2 = Ui.pinField();
     private final JLabel isPhotoBox = Ui.photoBox(120, 150);
 
     // ---- tai khoan ----
@@ -281,12 +278,14 @@ public class MainFrame extends JFrame {
         });
         c.gridy = 1;
         right.add(btnPhoto, c);
-        JPanel pinForm = Ui.form();
-        Ui.addRow(pinForm, 0, "Mã PIN (4-8 số)", isPin);
-        Ui.addRow(pinForm, 1, "Nhập lại PIN", isPin2);
+        JLabel pinNote = new JLabel("<html><div style='width:230px;color:#64748B'>"
+                + "Mã PIN ban đầu (" + PinGenerator.LENGTH + " số) được <b>sinh ngẫu nhiên tự động</b> "
+                + "khi phát hành và chỉ hiển thị một lần cho chủ thẻ. Chủ thẻ có thể đổi PIN sau "
+                + "ở tab Tài khoản chủ thẻ.</div></html>");
+        pinNote.setFont(Ui.FONT);
         c.gridy = 2;
         c.fill = GridBagConstraints.HORIZONTAL;
-        right.add(pinForm, c);
+        right.add(pinNote, c);
         JButton btnIssue = Ui.button("KHỞI TẠO / PHÁT HÀNH THẺ", Ui.PRIMARY);
         btnIssue.addActionListener(e -> issueCard());
         c.gridy = 3;
@@ -314,20 +313,12 @@ public class MainFrame extends JFrame {
             error("Thẻ này đã được phát hành (mã thẻ " + status.cardId + ").\nHãy dùng thẻ trắng khác.");
             return;
         }
-        String pin = new String(isPin.getPassword());
-        String pin2 = new String(isPin2.getPassword());
         if (isCode.getText().isBlank() || isName.getText().isBlank()) {
             error("Vui lòng nhập Mã khách hàng và Họ tên.");
             return;
         }
-        if (!pin.matches("\\d{4,8}")) {
-            error("Mã PIN phải gồm 4-8 chữ số.");
-            return;
-        }
-        if (!pin.equals(pin2)) {
-            error("Mã PIN nhập lại không khớp.");
-            return;
-        }
+        // PIN ban dau sinh ngau nhien (SecureRandom), khong luu o may tram
+        String pin = PinGenerator.generate();
         CardInfo info = new CardInfo(isCode.getText(), isName.getText(), isDob.getText(), isPhone.getText(),
                 isAddress.getText());
         try {
@@ -353,12 +344,12 @@ public class MainFrame extends JFrame {
             authentic = r.authentic();
             loggedIn = false;
             updateChips();
-            isPin.setText("");
-            isPin2.setText("");
-            log("Phát hành thẻ thành công. Mã thẻ: " + status.cardId);
+            log("Phát hành thẻ thành công. Mã thẻ: " + status.cardId + " (PIN ban đầu sinh tự động)");
+            PinDialog.showIssued(this, status.cardId, info.fullName, pin);
             notifyUser("Phát hành thẻ thành công",
                     "Khách hàng: " + info.fullName + "\nMã thẻ: " + status.cardId
-                    + "\nThẻ đã sẵn sàng sử dụng.", TrayIcon.MessageType.INFO, true);
+                    + "\nMã PIN ban đầu đã được sinh tự động và giao cho chủ thẻ."
+                    + "\nChủ thẻ nên đổi mã PIN ở tab Tài khoản chủ thẻ.", TrayIcon.MessageType.INFO, false);
             clearIssueForm();
         });
     }

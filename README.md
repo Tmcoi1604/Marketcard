@@ -15,6 +15,7 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 
 - Thẻ lưu thông tin chủ thẻ (mã KH, họ tên, ngày sinh, SĐT, địa chỉ, ảnh) dưới dạng **mã hóa AES**.
 - Chỉ chính chủ (biết **mã PIN**) mới dùng được thẻ; chính chủ có thể **đổi PIN**.
+- Khi phát hành, **mã PIN ban đầu được sinh ngẫu nhiên tự động** (6 chữ số), chỉ hiển thị một lần cho chủ thẻ.
 - **Mỗi lần thanh toán đều phải nhập PIN**; thẻ **tự trừ tiền** trong số dư.
 - **Không đủ tiền → thẻ từ chối giao dịch**, phần mềm **gửi thông báo** cho chủ thẻ.
 - Nhập **sai PIN 3 lần → thẻ tự khóa có thời hạn** (mặc định 5 phút), hết hạn thẻ tự mở khóa.
@@ -25,6 +26,7 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 | Yêu cầu | Cách thực hiện |
 |---|---|
 | Xác minh chính chủ bằng PIN, đổi được PIN | Lệnh `VERIFY_PIN (20)`, `CHANGE_PIN (21)`. PIN **không lưu dạng rõ**: thẻ lưu `SHA-1(salt ‖ PIN)`, salt ngẫu nhiên đổi mỗi lần đổi PIN. Đổi PIN phải nhập đúng PIN cũ. |
+| PIN ban đầu sinh tự động | Khi bấm **Khởi tạo / Phát hành thẻ**, máy trạm sinh PIN 6 chữ số bằng `SecureRandom` (loại bỏ PIN dễ đoán như `000000`, `123456`, `987654`) rồi gửi vào lệnh `INIT (10)`. PIN chỉ hiển thị **một lần** trong hộp thoại (phải tick xác nhận đã ghi lại mới đóng được); máy trạm không lưu PIN vào CSDL, thông báo hay nhật ký APDU. Chủ thẻ đổi sang PIN riêng bằng `CHANGE_PIN (21)`. |
 | Mỗi lần thanh toán đều cần PIN | Lệnh `PAY (41)` **bắt buộc** chứa PIN trong dữ liệu; thẻ kiểm tra PIN ngay trong lệnh, không phụ thuộc phiên đăng nhập trước. Nạp tiền `TOPUP (42)` cũng vậy. |
 | Tự động trừ tiền | Thẻ tự tính `số dư mới = số dư − số tiền` (số học 32 bit) và ghi trong `JCSystem.beginTransaction/commitTransaction` (TH3) → không bao giờ trừ "nửa chừng". |
 | Không đủ tiền → từ chối + thông báo | Thẻ trả `SW = 6A90`, số dư giữ nguyên. Phần mềm ghi giao dịch `DECLINED_FUNDS`, hiện hộp thoại + thông báo hệ thống (khay Windows) + lưu vào bảng `notifications` với số dư hiện tại và số tiền còn thiếu. |
@@ -53,6 +55,7 @@ Marketcard/
         ├── Database.java         CSDL SQLite
         ├── CardInfo.java, CardStatus.java, TxReceipt.java   mô hình dữ liệu
         ├── CardOpException.java  mã lỗi SW → thông báo tiếng Việt
+        ├── PinGenerator.java     sinh PIN ban đầu ngẫu nhiên (SecureRandom)
         ├── PinDialog.java, Ui.java, Hex.java                giao diện / tiện ích
 ```
 
@@ -225,10 +228,11 @@ Tạo project mới (bản NetBeans mới, mục nằm trong nhóm **Java with A
 ### 6.5 Kịch bản demo
 
 1. Chọn đầu đọc ảo của JCIDE ở góc trên → **Kết nối** (thanh trạng thái hiện *Thẻ trắng*).
-2. Tab **Phát hành thẻ**: nhập thông tin, chọn ảnh, đặt PIN (vd `1234`) → **Khởi tạo**.
+2. Tab **Phát hành thẻ**: nhập thông tin, chọn ảnh → **Khởi tạo / Phát hành thẻ**.
+   Hệ thống tự sinh **mã PIN 6 số** và hiện một lần duy nhất → ghi lại, tick *Chủ thẻ đã ghi nhớ / ghi lại mã PIN* → OK.
    Thẻ sinh RSA, khóa công khai lưu CSDL, thanh trạng thái hiện **RSA: Thẻ hợp lệ**.
 3. Tab **Tài khoản chủ thẻ** → **Đăng nhập bằng PIN** → thông tin được giải mã từ thẻ.
-   Thử **Lưu thông tin**, **Đổi ảnh**, **Đổi mã PIN**.
+   Thử **Lưu thông tin**, **Đổi ảnh**, **Đổi mã PIN** (nhập PIN được cấp → PIN mới tự chọn).
 4. Tab **Nạp tiền**: nạp 200.000 đ → nhập PIN → biên lai có chữ ký RSA hợp lệ.
 5. Tab **Thanh toán**: thêm hàng vào giỏ → **Thanh toán bằng thẻ** → nhập PIN → thẻ tự trừ tiền, in biên lai.
 6. Thanh toán một giỏ hàng lớn hơn số dư → thẻ trả `6A90`, giao dịch **bị từ chối**, hiện thông báo
@@ -286,6 +290,8 @@ thanh toán, **từ chối khi không đủ tiền (số dư không đổi)**, t
 
 CSDL SQLite được kiểm thử cùng thẻ giả lập (11/11 đạt): lưu/đọc khóa công khai và xác thực RSA bằng khóa trong CSDL,
 lưu giao dịch thành công / bị từ chối, tồn kho chỉ giảm khi thanh toán thành công, lưu thông báo.
+Sinh PIN tự động: 20.000 lần sinh đều đúng 6 chữ số, không có PIN yếu; luồng phát hành bằng PIN sinh tự động →
+đăng nhập → đổi PIN (PIN cũ bị từ chối, PIN mới dùng được) → đạt; nhật ký APDU không chứa PIN.
 Giao diện đã mở được với CSDL thật, ảnh chụp các tab nằm trong [docs/screenshots/](docs/screenshots/).
 
 Chưa kiểm thử giao dịch thật với máy ảo JCIDE (phần mềm đã nhận ra đầu đọc ảo `JAVACOS Virtual Contact Reader 0`).
