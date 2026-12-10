@@ -12,6 +12,7 @@ import java.security.Signature;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.Arrays;
 import java.util.function.Consumer;
+import javax.crypto.Cipher;
 import javax.smartcardio.CommandAPDU;
 import javax.smartcardio.ResponseAPDU;
 
@@ -44,6 +45,8 @@ public class SmartCardWork {
     private static final int INS_SET_ADMIN_KEY = 0x14;
     private static final int INS_ADMIN_CHALLENGE = 0x60;
     private static final int INS_ADMIN_UNLOCK = 0x61;
+    private static final int INS_GET_ESCROW = 0x62;
+    private static final int INS_ADMIN_RESET_PIN = 0x63;
 
     public static final int PHOTO_MAX = 8192;
     private static final int CHUNK = 128;
@@ -127,6 +130,56 @@ public class SmartCardWork {
         s.initSign(adminPriv);
         s.update(m.toByteArray());
         call(INS_ADMIN_UNLOCK, 0, 0, s.sign(), false);
+    }
+
+    /**
+     * Admin dat lai PIN (chu the quen PIN) ma KHONG mat du lieu ma hoa tren the:
+     * 1. doc DEK ky gui (ma hoa bang khoa cong khai admin) va giai ma bang khoa bi mat admin;
+     * 2. ma hoa [pinLen][PIN moi][DEK] bang khoa cong khai CUA THE (lay tu CSDL) -> chi the doc duoc;
+     * 3. ky ['R' || cardId || nonce || khoi da ma hoa] bang khoa bi mat admin.
+     * The kiem tra chu ky + DEK, boc lai DEK bang PIN moi, mo khoa va dat lai so lan thu.
+     */
+    public synchronized void adminResetPin(String cardIdHex, PublicKey cardPub, PrivateKey adminPriv, String newPin)
+            throws Exception {
+        byte[] p = pinBytes(newPin);
+        byte[] escrow = call(INS_GET_ESCROW, 0, 0, null, true);
+        Cipher rsa = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        rsa.init(Cipher.DECRYPT_MODE, adminPriv);
+        byte[] dek;
+        try {
+            dek = rsa.doFinal(escrow);
+        } catch (java.security.GeneralSecurityException e) {
+            throw new CardOpException("Khóa quản trị viên không khớp với thẻ này (thẻ được phát hành bởi hệ thống khác).");
+        }
+        byte[] plain = new byte[1 + p.length + dek.length];
+        try {
+            if (dek.length != 16) {
+                throw new CardOpException("Dữ liệu ký gửi trên thẻ không hợp lệ.");
+            }
+            plain[0] = (byte) p.length;
+            System.arraycopy(p, 0, plain, 1, p.length);
+            System.arraycopy(dek, 0, plain, 1 + p.length, dek.length);
+            rsa.init(Cipher.ENCRYPT_MODE, cardPub);
+            byte[] block = rsa.doFinal(plain);
+
+            byte[] nonce = call(INS_ADMIN_CHALLENGE, 0, 0, null, true);
+            ByteArrayOutputStream m = new ByteArrayOutputStream();
+            m.write('R');
+            m.write(hexToBytes(cardIdHex));
+            m.write(nonce);
+            m.write(block);
+            Signature s = Signature.getInstance("SHA1withRSA");
+            s.initSign(adminPriv);
+            s.update(m.toByteArray());
+            byte[] sig = s.sign();
+
+            call(INS_ADMIN_RESET_PIN, 0, 0, block, false);
+            call(INS_ADMIN_RESET_PIN, 1, 0, sig, false);
+        } finally {
+            Arrays.fill(dek, (byte) 0);
+            Arrays.fill(plain, (byte) 0);
+            Arrays.fill(p, (byte) 0);
+        }
     }
 
     /** So nguyen khong dau dang big-endian; len = -1: do dai tu nhien. */

@@ -126,6 +126,7 @@ public class MainFrame extends JFrame {
     // ---- quan tri (admin) ----
     private final JLabel adminCardInfo = new JLabel();
     private final JButton btnUnlock = Ui.button("Mở khóa thẻ", Ui.DANGER);
+    private final JButton btnResetPin = Ui.button("Đặt lại PIN", Ui.ACCENT);
     private final DefaultTableModel accountModel = readOnlyModel("Tên đăng nhập", "Họ tên", "Vai trò", "Ngày tạo");
     private final DefaultTableModel auditModel = readOnlyModel("Thời gian", "Tài khoản", "Thao tác", "Mã thẻ",
             "Chi tiết");
@@ -1017,13 +1018,14 @@ public class MainFrame extends JFrame {
         JPanel root = new JPanel(new BorderLayout(0, 12));
         root.setOpaque(false);
 
-        JPanel unlock = Ui.card("Mở khóa thẻ bị khóa do nhập sai PIN");
+        JPanel unlock = Ui.card("Mở khóa thẻ / Đặt lại PIN");
         unlock.setLayout(new BorderLayout(0, 10));
         adminCardInfo.setFont(Ui.FONT);
         adminCardInfo.setVerticalAlignment(SwingConstants.TOP);
         unlock.add(adminCardInfo, BorderLayout.CENTER);
         btnUnlock.addActionListener(e -> unlockCard());
-        unlock.add(Ui.row(btnUnlock), BorderLayout.SOUTH);
+        btnResetPin.addActionListener(e -> resetPin());
+        unlock.add(Ui.row(btnUnlock, btnResetPin), BorderLayout.SOUTH);
 
         JPanel acc = Ui.card("Tài khoản phần mềm");
         acc.setLayout(new BorderLayout(0, 8));
@@ -1094,6 +1096,7 @@ public class MainFrame extends JFrame {
             case "LOGOUT": return "Đăng xuất";
             case "ISSUE_CARD": return "Phát hành thẻ";
             case "UNLOCK_CARD": return "Mở khóa thẻ";
+            case "RESET_PIN": return "Đặt lại PIN";
             case "CREATE_ACCOUNT": return "Tạo tài khoản";
             case "DELETE_ACCOUNT": return "Xóa tài khoản";
             case "CHANGE_PASSWORD": return "Đổi mật khẩu";
@@ -1108,6 +1111,7 @@ public class MainFrame extends JFrame {
         }
         String html;
         boolean canUnlock = false;
+        boolean canReset = false;
         if (!card.isConnected() || status == null) {
             html = "Chưa kết nối thẻ. Chọn đầu đọc và bấm <b>Kết nối</b>.";
         } else if (!status.issued) {
@@ -1118,15 +1122,73 @@ public class MainFrame extends JFrame {
         } else if (status.locked) {
             html = "Thẻ <b>" + status.cardId + "</b>: <span style='color:#DC2626'><b>ĐANG BỊ KHÓA</b></span>"
                     + " (nhập sai PIN " + status.maxTries + " lần).<br><br>"
-                    + "Kiểm tra giấy tờ tùy thân của chủ thẻ trước khi mở khóa. Mở khóa sẽ đặt lại "
-                    + status.maxTries + " lần nhập PIN; mã PIN giữ nguyên.";
+                    + "Kiểm tra giấy tờ tùy thân của chủ thẻ trước khi thao tác.<br>"
+                    + "• <b>Mở khóa thẻ</b>: chủ thẻ còn nhớ PIN – giữ nguyên PIN, đặt lại "
+                    + status.maxTries + " lần nhập.<br>"
+                    + "• <b>Đặt lại PIN</b>: chủ thẻ quên PIN – cấp PIN mới, mở khóa luôn.";
             canUnlock = true;
+            canReset = true;
         } else {
             html = "Thẻ <b>" + status.cardId + "</b>: <span style='color:#16A34A'><b>không bị khóa</b></span>"
-                    + " – còn " + status.triesLeft + "/" + status.maxTries + " lần nhập PIN.";
+                    + " – còn " + status.triesLeft + "/" + status.maxTries + " lần nhập PIN.<br><br>"
+                    + "Chủ thẻ quên PIN: kiểm tra giấy tờ tùy thân rồi bấm <b>Đặt lại PIN</b>.";
+            canReset = true;
+        }
+        if (canReset && !status.escrow) {
+            html += "<br><br><span style='color:#DC2626'>Thẻ này phát hành trước khi có chức năng đặt lại PIN "
+                    + "nên không đặt lại PIN được.</span>";
+            canReset = false;
+        }
+        if (canReset && cardPub == null) {
+            html += "<br><br><span style='color:#DC2626'>Thẻ chưa đăng ký trong CSDL nên không đặt lại PIN được."
+                    + "</span>";
+            canReset = false;
         }
         adminCardInfo.setText("<html><div style='width:380px'>" + html + "</div></html>");
         btnUnlock.setEnabled(canUnlock);
+        btnResetPin.setEnabled(canReset);
+    }
+
+    /** Chu the quen PIN: admin cap PIN moi (sinh ngau nhien) ma khong mat du lieu tren the. */
+    private void resetPin() {
+        if (!session.isAdmin()) {
+            error("Chỉ quản trị viên (admin) mới được đặt lại mã PIN.");
+            return;
+        }
+        if (!requireAuthentic() || !status.escrow) {
+            updateAdminPanel();
+            return;
+        }
+        String id = status.cardId;
+        if (JOptionPane.showConfirmDialog(this, "Đã xác minh danh tính chủ thẻ (CMND/CCCD)?\n"
+                        + "Đặt lại mã PIN cho thẻ " + id + "? Mã PIN cũ sẽ không dùng được nữa.",
+                "Đặt lại mã PIN", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String pin = PinGenerator.generate();
+        PublicKey pub = cardPub;
+        runCard("Đang đặt lại mã PIN…", () -> {
+            accounts.resetPin(session, card, id, pub, pin);
+            return card.getStatus();
+        }, s -> {
+            status = s;
+            loggedIn = false;
+            clearAccount();
+            updateChips();
+            loadAdminData();
+            String holder = null;
+            try {
+                Database.Customer c = db.findCustomer(id);
+                holder = c == null ? null : c.fullName;
+            } catch (Exception ignored) {
+                // chi de hien ten
+            }
+            log("Đã đặt lại mã PIN cho thẻ " + id + " (PIN mới sinh tự động).");
+            PinDialog.showReset(this, id, holder, pin);
+            notifyUser("Mã PIN đã được đặt lại", "Quản trị viên " + session.username + " đã cấp mã PIN mới cho thẻ "
+                    + id + ".\nThẻ đã được mở khóa. Chủ thẻ nên đổi mã PIN ở tab Tài khoản chủ thẻ.",
+                    TrayIcon.MessageType.INFO, false);
+        });
     }
 
     private void unlockCard() {
@@ -1354,7 +1416,8 @@ public class MainFrame extends JFrame {
                         TrayIcon.MessageType.WARNING, true);
             } else if (ce.isLocked()) {
                 notifyUser("Thẻ bị KHÓA", "Nhập sai mã PIN quá số lần cho phép.\n"
-                        + "Thẻ chỉ được mở lại bởi quản trị viên (admin) tại quầy dịch vụ khách hàng."
+                        + "Thẻ chỉ được mở lại bởi quản trị viên (admin) tại quầy dịch vụ khách hàng"
+                        + " (nếu quên PIN, quản trị viên sẽ cấp mã PIN mới)."
                         + (session.isAdmin() ? "\nQuản trị viên: vào tab \"Quản trị\" để mở khóa." : ""),
                         TrayIcon.MessageType.ERROR, true);
             } else {

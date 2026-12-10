@@ -85,15 +85,25 @@ public final class PinDialog {
      * tren the chi luu bang bam). Chi dong duoc khi da tick xac nhan da ghi lai PIN.
      */
     public static void showIssued(Component parent, String cardId, String holder, String pin) {
+        showPin(parent, "Mã PIN của thẻ mới", "Thẻ <b>" + esc(cardId) + "</b> của <b>" + esc(holder)
+                + "</b> đã được phát hành.<br>Mã PIN ban đầu do hệ thống sinh ngẫu nhiên:", pin);
+    }
+
+    /** Hien PIN moi sau khi admin dat lai PIN (chu the quen PIN). */
+    public static void showReset(Component parent, String cardId, String holder, String pin) {
+        showPin(parent, "Mã PIN mới", "Đã đặt lại mã PIN cho thẻ <b>" + esc(cardId) + "</b>"
+                + (holder == null ? "" : " của <b>" + esc(holder) + "</b>")
+                + ".<br>Mã PIN mới do hệ thống sinh ngẫu nhiên:", pin);
+    }
+
+    private static void showPin(Component parent, String title, String introHtml, String pin) {
         JLabel big = new JLabel(pin.replaceAll("(\\d)(?=\\d)", "$1 "), JLabel.CENTER);
         big.setFont(new Font(Font.MONOSPACED, Font.BOLD, 34));
         big.setForeground(Ui.PRIMARY);
         big.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(Ui.PRIMARY, 2, true),
                 BorderFactory.createEmptyBorder(10, 24, 10, 24)));
-        JLabel info = new JLabel("<html><div style='width:340px'>"
-                + "Thẻ <b>" + esc(cardId) + "</b> của <b>" + esc(holder) + "</b> đã được phát hành.<br>"
-                + "Mã PIN ban đầu do hệ thống sinh ngẫu nhiên:</div></html>");
+        JLabel info = new JLabel("<html><div style='width:340px'>" + introHtml + "</div></html>");
         JLabel warn = new JLabel("<html><div style='width:340px;color:#64748B'>"
                 + "• Hãy giao mã này cho chủ thẻ. Mã chỉ hiển thị <b>một lần</b>, máy trạm không lưu lại.<br>"
                 + "• Chủ thẻ nên đổi PIN ở tab <b>Tài khoản chủ thẻ → Đổi mã PIN</b>.</div></html>");
@@ -107,13 +117,13 @@ public final class PinDialog {
         south.add(ack, BorderLayout.SOUTH);
         p.add(south, BorderLayout.SOUTH);
         while (true) {
-            JOptionPane.showMessageDialog(parent, p, "Mã PIN của thẻ mới", JOptionPane.PLAIN_MESSAGE);
+            JOptionPane.showMessageDialog(parent, p, title, JOptionPane.PLAIN_MESSAGE);
             if (ack.isSelected()) {
                 return;
             }
             JOptionPane.showMessageDialog(parent, "Hãy xác nhận chủ thẻ đã ghi lại mã PIN.\n"
                     + "Sau khi đóng hộp thoại này, mã PIN sẽ không thể xem lại.",
-                    "Mã PIN của thẻ mới", JOptionPane.WARNING_MESSAGE);
+                    title, JOptionPane.WARNING_MESSAGE);
         }
     }
 

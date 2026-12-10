@@ -19,6 +19,7 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 - **Mỗi lần thanh toán đều phải nhập PIN**; thẻ **tự trừ tiền** trong số dư.
 - **Không đủ tiền → thẻ từ chối giao dịch**, phần mềm **gửi thông báo** cho chủ thẻ.
 - Nhập **sai PIN 3 lần → thẻ bị khóa**, thẻ **không tự mở**: chỉ **quản trị viên (admin)** mới mở khóa được.
+- Chủ thẻ **quên PIN** → admin **đặt lại PIN** (cấp PIN mới sinh ngẫu nhiên) mà **không mất dữ liệu** trên thẻ.
 - Phần mềm **phân quyền tự động** theo tài khoản đăng nhập: **Quản trị viên** (admin) và **Nhân viên** (user).
 - Thẻ có **cặp khóa RSA** riêng: dùng để xác thực thẻ thật/giả và ký biên lai mỗi giao dịch.
 
@@ -32,6 +33,7 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 | Tự động trừ tiền | Thẻ tự tính `số dư mới = số dư − số tiền` (số học 32 bit) và ghi trong `JCSystem.beginTransaction/commitTransaction` (TH3) → không bao giờ trừ "nửa chừng". |
 | Không đủ tiền → từ chối + thông báo | Thẻ trả `SW = 6A90`, số dư giữ nguyên. Phần mềm ghi giao dịch `DECLINED_FUNDS`, hiện hộp thoại + thông báo hệ thống (khay Windows) + lưu vào bảng `notifications` với số dư hiện tại và số tiền còn thiếu. |
 | Khóa thẻ khi sai 3 lần – chỉ admin mở | Bộ đếm `triesLeft` (giảm **trước** khi so sánh để chống rút thẻ). Về 0 → `locked = true`. Mọi lệnh có PIN trả `6983`, **kể cả PIN đúng**, và khóa **không tự hết hạn**. Chỉ admin mở được bằng chữ ký RSA (mục 4.4). |
+| Admin đặt lại PIN khi chủ thẻ quên | Khi phát hành, thẻ **ký gửi** khóa dữ liệu DEK cho admin (mã hóa bằng khóa công khai admin). Quên PIN: admin giải mã DEK, gửi PIN mới + DEK cho thẻ dưới dạng **mã hóa bằng khóa công khai của thẻ**, kèm **chữ ký admin**. Thẻ bọc lại DEK bằng PIN mới ⇒ thông tin, ảnh, số dư **giữ nguyên** (mục 4.5). |
 | Phân quyền admin / user | Đăng nhập phần mềm bằng tài khoản; vai trò lấy **tự động** từ bảng `users`. **Nhân viên**: Tài khoản chủ thẻ, Thanh toán, Nạp tiền, Lịch sử. **Quản trị viên**: thêm tab **Phát hành thẻ** và **Quản trị** (mở khóa thẻ, quản lý tài khoản, nhật ký). Quyền được kiểm tra cả ở giao diện lẫn trong lớp `Accounts`; và quan trọng nhất là **thẻ tự kiểm tra chữ ký admin**, nên tài khoản user không thể mở khóa thẻ dù sửa phần mềm hay đọc trộm file CSDL. |
 | (Yêu cầu chung) Mã hóa thông tin bằng AES, khóa từ PIN | Thông tin + ảnh mã hóa **AES-128-CBC** bằng khóa dữ liệu **DEK** ngẫu nhiên. DEK được "bọc" bằng **KEK = SHA-1(kekSalt ‖ PIN)[0..15]** ⇒ khóa AES sinh từ PIN. DEK chỉ nằm trong RAM (`TYPE_AES_TRANSIENT_DESELECT`) sau khi nhập đúng PIN. Đổi PIN chỉ cần bọc lại DEK. |
 | (Yêu cầu chung) RSA | Thẻ tự sinh **RSA-1024** khi phát hành (`KeyPair.genKeyPair`, TH6). Khóa công khai lưu vào CSDL. Khi kết nối: xác thực thẻ bằng **challenge–response**. Mỗi giao dịch thẻ **ký biên lai** (`ALG_RSA_SHA_PKCS1`), máy trạm kiểm tra chữ ký. |
@@ -97,6 +99,9 @@ Marketcard/
 | `50` | AUTH – xác thực thẻ | đã phát hành | challenge (8–64 byte) | chữ ký RSA trên `'A' ‖ cardId ‖ challenge` |
 | `60` | ADMIN_CHALLENGE | đã phát hành | – | `nonce` ngẫu nhiên 16 byte (dùng 1 lần) |
 | `61` | ADMIN_UNLOCK – admin mở khóa | vừa xin nonce | chữ ký admin (128 byte) trên `'U' ‖ cardId ‖ nonce` | – |
+| `62` | GET_ESCROW – DEK ký gửi | đã phát hành | – | `RSA_ENC(khóa công khai admin, DEK)` (128 byte) |
+| `63` P1=`00` | ADMIN_RESET_PIN – bước 1 | đã phát hành | `RSA_ENC(khóa công khai thẻ, pinLen ‖ PIN mới ‖ DEK)` (128 byte) | – |
+| `63` P1=`01` | ADMIN_RESET_PIN – bước 2 | vừa xin nonce + bước 1 | chữ ký admin trên `'R' ‖ cardId ‖ nonce ‖ khối bước 1` | – |
 
 Chữ ký biên lai được tính trên: `'P'/'T' ‖ cardId ‖ amount ‖ newBalance ‖ txCounter ‖ nonce ‖ time`.
 `nonce` ngẫu nhiên do máy trạm tạo ⇒ không thể dùng lại (replay) biên lai cũ.
@@ -116,6 +121,7 @@ Chữ ký biên lai được tính trên: `'P'/'T' ‖ cardId ‖ amount ‖ new
 | `6985` | `ADMIN_UNLOCK` khi chưa xin nonce (hoặc gửi lại chữ ký cũ) |
 | `6A95` | Chữ ký mở khóa của admin không hợp lệ |
 | `6A96` | Chưa nạp khóa admin nên không phát hành được |
+| `6A80` | Đặt lại PIN: DEK gửi lên không khớp giá trị kiểm tra trên thẻ |
 
 ### 4.4 Khóa thẻ và mở khóa bởi admin
 
@@ -132,7 +138,35 @@ Chữ ký biên lai được tính trên: `'P'/'T' ‖ cardId ‖ amount ‖ new
 
 Trường `time` (4 byte) trong các lệnh có PIN vẫn được giữ: thẻ dùng nó trong biên lai ký RSA.
 
-### 4.5 Kiến thức từ các bài thực hành đã áp dụng
+### 4.5 Admin đặt lại PIN khi chủ thẻ quên PIN
+
+Dữ liệu trên thẻ được mã hóa bằng DEK, còn DEK được bọc bằng khóa sinh từ PIN. Nếu chỉ "đổi PIN" mà không có DEK thì toàn bộ thông tin và ảnh sẽ mất. Vì vậy:
+
+1. **Khi phát hành**, thẻ tính:
+   - `dekEscrow = RSA_ENC(khóa công khai admin, DEK)`;
+   - `dekCheck = SHA-1(DEK)[0..7]`.
+
+   Chỉ người có **khóa bí mật admin** mới giải mã được `dekEscrow`.
+2. **Khi chủ thẻ quên PIN**, admin kiểm tra giấy tờ rồi bấm **Đặt lại PIN** (tab Quản trị). Phần mềm:
+   1. đọc `dekEscrow` (`GET_ESCROW`) và giải mã DEK bằng khóa bí mật admin;
+   2. sinh **PIN mới ngẫu nhiên** (như lúc phát hành);
+   3. mã hóa `pinLen ‖ PIN mới ‖ DEK` bằng **khóa công khai của thẻ** (lấy trong CSDL). PIN mới và DEK **không bao giờ đi trên đường truyền dạng rõ**;
+   4. xin `nonce` rồi ký `'R' ‖ cardId ‖ nonce ‖ khối mã hóa` bằng khóa bí mật admin;
+   5. gửi khối mã hóa (`63` P1=`00`) rồi gửi chữ ký (`63` P1=`01`).
+3. **Thẻ**:
+   - kiểm tra chữ ký admin (nonce dùng 1 lần);
+   - giải mã khối bằng **khóa bí mật của thẻ**;
+   - so `SHA-1(DEK)` với `dekCheck`;
+   - **bọc lại DEK bằng PIN mới**;
+   - mở khóa và đặt lại 3 lần nhập PIN. Tất cả trong một giao dịch.
+4. PIN mới chỉ hiện **một lần** cho chủ thẻ; nhật ký quản trị ghi `RESET_PIN` nhưng **không ghi PIN**. Chủ thẻ nên đổi sang PIN riêng.
+
+| Tình huống | Thao tác admin | PIN | Dữ liệu |
+|---|---|---|---|
+| Nhập sai nhưng còn nhớ PIN | **Mở khóa thẻ** | giữ nguyên | giữ nguyên |
+| Quên PIN | **Đặt lại PIN** | PIN mới sinh ngẫu nhiên | giữ nguyên |
+
+### 4.6 Kiến thức từ các bài thực hành đã áp dụng
 
 | Bài | Áp dụng trong project |
 |---|---|
@@ -140,7 +174,7 @@ Trường `time` (4 byte) trong các lệnh có PIN vẫn được giữ: thẻ 
 | TH2 – Đối tượng tạm thời | `makeTransientByteArray/BooleanArray(CLEAR_ON_DESELECT)` cho bộ đệm, cờ phiên PIN; khóa AES transient |
 | TH3 – Giao dịch | `beginTransaction/commitTransaction` khi trừ/cộng tiền, đổi PIN, ghi thông tin |
 | TH4 – install | Cấp phát toàn bộ đối tượng trong constructor, `register(bArray, bOffset+1, bArray[bOffset])` |
-| TH6 – Mật mã | `MessageDigest.ALG_SHA`, `Cipher.ALG_AES_BLOCK_128_ECB/CBC_NOPAD`, `KeyPair.ALG_RSA` 1024, `Signature.ALG_RSA_SHA_PKCS1` (ký biên lai + **kiểm tra chữ ký admin** với `KeyBuilder.TYPE_RSA_PUBLIC`), `RandomData` |
+| TH6 – Mật mã | `MessageDigest.ALG_SHA`, `Cipher.ALG_AES_BLOCK_128_ECB/CBC_NOPAD`, `KeyPair.ALG_RSA` 1024, `Signature.ALG_RSA_SHA_PKCS1` (ký biên lai + **kiểm tra chữ ký admin** với `KeyBuilder.TYPE_RSA_PUBLIC`), `Cipher.ALG_RSA_PKCS1` (ký gửi DEK cho admin, giải mã PIN mới khi đặt lại PIN), `RandomData` |
 | Connect.pdf | `TerminalFactory → terminal.connect("T=0") → SELECT AID`, CLA `B0`, tách `SmartCardWork` / giao diện |
 
 ## 5. CSDL (SQLite)
@@ -154,7 +188,7 @@ Trường `time` (4 byte) trong các lệnh có PIN vẫn được giữ: thẻ 
 | `notifications` | thông báo gửi tới chủ thẻ (thanh toán, từ chối, sai PIN, khóa thẻ, mở khóa, đổi PIN…) |
 | `users` | tài khoản phần mềm: tên đăng nhập, họ tên, **vai trò** (`ADMIN`/`USER`), mật khẩu băm **PBKDF2-HMAC-SHA256** có salt; với admin thêm khóa bí mật RSA đã mã hóa AES-256-GCM |
 | `admin_key` | khóa công khai RSA-1024 của admin (nạp vào thẻ khi phát hành) |
-| `audit_log` | nhật ký quản trị: đăng nhập/đăng xuất, phát hành thẻ, **mở khóa thẻ**, tạo/xóa tài khoản, đổi mật khẩu |
+| `audit_log` | nhật ký quản trị: đăng nhập/đăng xuất, phát hành thẻ, **mở khóa thẻ**, **đặt lại PIN** (không ghi PIN), tạo/xóa tài khoản, đổi mật khẩu |
 
 Thông tin cá nhân đầy đủ chỉ nằm **trên thẻ** (đã mã hóa); CSDL chỉ giữ thông tin tối thiểu để tra cứu.
 
@@ -174,6 +208,7 @@ Lần đăng nhập đầu tiên phần mềm **bắt buộc đổi mật khẩu
 | Tài khoản chủ thẻ, Thanh toán, Nạp tiền, Lịch sử | ✓ | ✓ |
 | Phát hành thẻ | – | ✓ |
 | Mở khóa thẻ bị khóa do sai PIN | – | ✓ |
+| Đặt lại PIN khi chủ thẻ quên PIN | – | ✓ |
 | Thêm / xóa tài khoản, xem nhật ký quản trị | – | ✓ |
 | Đổi mật khẩu của mình | ✓ | ✓ |
 
@@ -286,10 +321,12 @@ Tạo project mới (bản NetBeans mới, mục nằm trong nhóm **Java with A
 9. **Đăng xuất phần mềm** → đăng nhập `admin` → **Kết nối** → tab **Quản trị** → **Mở khóa thẻ** → xác nhận.
    Thẻ kiểm tra chữ ký admin, mở khóa, đặt lại 3 lần nhập PIN; nhật ký quản trị ghi lại thao tác.
    Chủ thẻ đăng nhập lại bằng **PIN cũ**.
-10. Khung **Nhật ký APDU** ở dưới hiển thị mọi lệnh/phản hồi (dữ liệu chứa PIN được ẩn).
+10. **Quên PIN**: tab **Quản trị** → **Đặt lại PIN** → xác nhận. Hệ thống sinh **PIN mới**, hiện một lần, thẻ được mở khóa.
+    Tab **Tài khoản chủ thẻ** → đăng nhập bằng PIN mới: thông tin, ảnh, số dư **vẫn còn nguyên**; PIN cũ không dùng được nữa.
+11. Khung **Nhật ký APDU** ở dưới hiển thị mọi lệnh/phản hồi (dữ liệu chứa PIN được ẩn).
 
 > Khởi động lại máy ảo JCIDE sẽ tạo lại thẻ trắng (thẻ cũ trong CSDL vẫn còn, cứ phát hành thẻ mới).
-> Thẻ phát hành **trước** bản có phân quyền không có khóa admin nên không mở khóa được: **Build lại applet** trong JCIDE và phát hành thẻ mới.
+> Thẻ phát hành bằng applet cũ không có khóa admin / DEK ký gửi nên không mở khóa / đặt lại PIN được: **Build lại applet** trong JCIDE và phát hành thẻ mới.
 > Muốn xóa sạch dữ liệu máy trạm: xóa `host/data/marketcard.db`.
 
 ### 6.6 Xử lý lỗi thường gặp
@@ -331,16 +368,19 @@ nếu dùng `git clone` thì chạy `git pull` trong thư mục project.
 ## 7. Kiểm thử đã thực hiện
 
 Applet đã được chạy thử trên một bộ giả lập API Java Card (dùng JCA của JDK), điều khiển bằng chính
-`SmartCardWork` của phần mềm máy trạm, bộ đệm APDU 133 byte. 59/59 trường hợp đạt, gồm:
+`SmartCardWork` của phần mềm máy trạm, bộ đệm APDU 133 byte. 72/72 trường hợp đạt, gồm:
 phát hành (bị từ chối khi chưa nạp khóa admin), sai/đúng PIN, mã hóa – giải mã thông tin & ảnh, mất phiên khi chọn lại applet, nạp tiền,
 thanh toán, **từ chối khi không đủ tiền (số dư không đổi)**, tràn số dư, chữ ký biên lai (kể cả biên lai bị sửa),
 đổi PIN (vẫn giải mã được dữ liệu cũ), **khóa 3 lần sai – vẫn khóa khi PIN đúng, sau 1 ngày, sau 1 năm**,
 **mở khóa: khóa admin giả bị từ chối, chưa xin nonce bị từ chối, phát lại chữ ký cũ bị từ chối, admin thật mở được**,
-không thay được khóa admin sau khi phát hành.
+không thay được khóa admin sau khi phát hành,
+**quên PIN – admin đặt lại PIN: khóa admin giả không lấy được DEK, chữ ký đặt lại giả bị từ chối, khối PIN mã hóa sai khóa thẻ bị từ chối;
+sau khi đặt lại: PIN cũ hỏng, PIN mới giải mã được thông tin + ảnh, số dư giữ nguyên, chủ thẻ đổi lại PIN riêng được**.
 
-Tài khoản & phân quyền (24/24 đạt): vai trò tự động theo tài khoản, sai mật khẩu bị từ chối, nhân viên **không** mở khóa được thẻ,
+Tài khoản & phân quyền (27/27 đạt): vai trò tự động theo tài khoản, sai mật khẩu bị từ chối, nhân viên **không** mở khóa được thẻ,
 admin mở được; đổi mật khẩu admin vẫn mở được (khóa bí mật được bọc lại); admin mới tạo cũng mở được; nhân viên không tạo được tài khoản;
-file CSDL không chứa mật khẩu dạng rõ; mở lại phần mềm vẫn mở khóa được thẻ cũ; nhật ký ghi lại thao tác mở khóa.
+file CSDL không chứa mật khẩu dạng rõ; mở lại phần mềm vẫn mở khóa được thẻ cũ; nhật ký ghi lại thao tác mở khóa;
+nhân viên **không** đặt lại PIN được, admin đặt lại được và nhật ký không chứa PIN mới.
 
 CSDL SQLite được kiểm thử cùng thẻ giả lập (11/11 đạt): lưu/đọc khóa công khai và xác thực RSA bằng khóa trong CSDL,
 lưu giao dịch thành công / bị từ chối, tồn kho chỉ giảm khi thanh toán thành công, lưu thông báo.
@@ -354,6 +394,6 @@ Nếu JCIDE báo thiếu API (vd `TYPE_AES_TRANSIENT_DESELECT`), hãy chọn phi
 ## 8. Giới hạn & hướng phát triển
 
 - Dùng RSA-1024/SHA-1 để tương thích JCIDE và tài liệu TH6; thẻ thật nên dùng RSA-2048/SHA-256.
-- Quên PIN: admin chỉ mở khóa (đặt lại số lần thử), không đặt lại PIN vì khóa AES dữ liệu sinh từ PIN ⇒ quên PIN phải phát hành thẻ mới.
+- Khi đặt lại PIN, DEK của thẻ có mặt trong RAM máy trạm của admin trong chốc lát (rồi bị xóa); hệ thống thật nên giải mã ký gửi trong HSM.
 - Khóa bí mật admin nằm trong CSDL máy trạm (đã mã hóa); hệ thống thật nên để trong thẻ admin riêng hoặc HSM.
 - Có thể bổ sung: lưu lịch sử giao dịch ngay trên thẻ, hạn mức thanh toán theo ngày, tích điểm thành viên.

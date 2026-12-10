@@ -301,6 +301,17 @@ public final class Accounts {
         audit(by.username, "UNLOCK_CARD", cardId, "Mở khóa thẻ bị khóa do nhập sai PIN");
     }
 
+    /** Dat lai PIN cho chu the quen PIN - chi admin. PIN moi khong ghi vao nhat ky. */
+    public void resetPin(Session by, SmartCardWork card, String cardId, java.security.PublicKey cardPub,
+                         String newPin) throws Exception {
+        requireAdmin(by);
+        if (cardPub == null) {
+            throw new IllegalStateException("Thẻ chưa đăng ký trong CSDL (thiếu khóa công khai của thẻ).");
+        }
+        card.adminResetPin(cardId, cardPub, by.adminKey, newPin);
+        audit(by.username, "RESET_PIN", cardId, "Đặt lại mã PIN (chủ thẻ quên PIN)");
+    }
+
     public void audit(String username, String action, String cardId, String detail) {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO audit_log(username, action, card_id, detail, created_at) VALUES (?,?,?,?,?)")) {
