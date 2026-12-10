@@ -191,6 +191,12 @@ public final class Ui {
         return f;
     }
 
+    public static JPasswordField passwordField() {
+        JPasswordField f = new JPasswordField(18);
+        styleField(f);
+        return f;
+    }
+
     public static void styleField(JComponent f) {
         f.setFont(FONT);
         f.setBorder(BorderFactory.createCompoundBorder(

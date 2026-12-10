@@ -11,6 +11,8 @@ public class CardStatus {
     public long lockUntil;     // giay (Unix epoch)
     public long lastSeen;      // giay
     public int lockSeconds;
+    /** The da co khoa cong khai admin (de admin mo khoa khi the bi khoa). */
+    public boolean adminKey;
 
     public static CardStatus parse(byte[] d) throws CardOpException {
         if (d.length < 22) {
@@ -25,15 +27,7 @@ public class CardStatus {
         s.lastSeen = Hex.u32(d, 15);
         s.maxTries = d[19];
         s.lockSeconds = ((d[20] & 0xFF) << 8) | (d[21] & 0xFF);
+        s.adminKey = d.length > 22 && d[22] != 0;
         return s;
-    }
-
-    /** So giay con lai cua thoi gian khoa (0 neu da het han / khong khoa). */
-    public long remainingLockSeconds() {
-        if (!locked) {
-            return 0;
-        }
-        long now = System.currentTimeMillis() / 1000;
-        return Math.max(0, lockUntil - now);
     }
 }

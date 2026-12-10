@@ -23,7 +23,9 @@ import javacardx.crypto.Cipher;
  *  - Khoi tao (phat hanh) the: dat PIN ban dau, luu thong tin chu the, sinh cap khoa RSA-1024.
  *  - Xac thuc chu the bang PIN (PIN chi luu duoi dang SHA-1(salt || PIN), khong luu PIN ro).
  *  - Doi PIN (chinh chu phai nhap dung PIN cu).
- *  - Sai PIN 3 lan lien tiep -> the tu khoa trong LOCK_SECONDS giay, het han tu mo khoa.
+ *  - Sai PIN 3 lan lien tiep -> the bi KHOA; chi QUAN TRI VIEN (admin) moi mo khoa duoc.
+ *    Mo khoa = RSA challenge-response: the giu khoa cong khai admin (nap truoc khi phat hanh),
+ *    admin ky ['U' || cardId || nonce] bang khoa bi mat chi phan mem admin co.
  *  - Thong tin ca nhan + anh duoc ma hoa AES-128 (CBC) bang khoa du lieu DEK.
  *    DEK duoc "boc" (wrap) bang khoa KEK = SHA-1(kekSalt || PIN)[0..15]
  *    => khoa AES duoc tao ra tu ma PIN; doi PIN chi can boc lai DEK.
@@ -59,11 +61,14 @@ public class MarketCardApplet extends Applet {
     private static final byte INS_PAY           = (byte) 0x41;
     private static final byte INS_TOPUP         = (byte) 0x42;
     private static final byte INS_AUTH          = (byte) 0x50;
+    private static final byte INS_SET_ADMIN_KEY = (byte) 0x14;
+    private static final byte INS_ADMIN_CHALLENGE = (byte) 0x60;
+    private static final byte INS_ADMIN_UNLOCK  = (byte) 0x61;
 
     // ======================= Status word rieng =======================
     /** 63Cx : sai PIN, con x lan thu */
     private static final short SW_WRONG_PIN_BASE      = (short) 0x63C0;
-    /** The dang bi khoa tam thoi (sai PIN qua so lan cho phep) */
+    /** The dang bi khoa (sai PIN qua so lan cho phep) - cho admin mo khoa */
     private static final short SW_CARD_LOCKED         = (short) 0x6983;
     /** So du khong du de thanh toan */
     private static final short SW_INSUFFICIENT_FUNDS  = (short) 0x6A90;
@@ -75,6 +80,10 @@ public class MarketCardApplet extends Applet {
     private static final short SW_ALREADY_ISSUED      = (short) 0x6A93;
     /** PIN khong dung dinh dang (4-8 chu so) */
     private static final short SW_BAD_PIN_FORMAT      = (short) 0x6A94;
+    /** Chu ky mo khoa cua admin khong hop le */
+    private static final short SW_ADMIN_AUTH_FAILED   = (short) 0x6A95;
+    /** Chua nap khoa cong khai admin (phai nap truoc khi phat hanh) */
+    private static final short SW_NO_ADMIN_KEY        = (short) 0x6A96;
 
     // ======================= Hang so =======================
     private static final byte STATE_EMPTY  = (byte) 0;
@@ -83,8 +92,6 @@ public class MarketCardApplet extends Applet {
     private static final byte MAX_PIN_TRIES = (byte) 3;
     private static final byte MIN_PIN_LEN   = (byte) 4;
     private static final byte MAX_PIN_LEN   = (byte) 8;
-    /** Thoi gian khoa the (giay). Doi thanh 60 neu muon demo nhanh. */
-    private static final short LOCK_SECONDS = (short) 300;
 
     private static final short CARD_ID_LEN = (short) 8;
     private static final short SALT_LEN    = (short) 16;
@@ -94,6 +101,8 @@ public class MarketCardApplet extends Applet {
     private static final short PHOTO_MAX   = (short) 8192; // 8 KB
     private static final short CHUNK       = (short) 128;  // kich thuoc 1 khoi anh / APDU
     private static final short NONCE_LEN   = (short) 8;
+    private static final short ADMIN_NONCE_LEN = (short) 16;
+    private static final short RSA_LEN     = (short) 128;  // RSA-1024
     private static final short BUF_LEN     = (short) 256;
 
     // ======================= Du lieu luu ben (EEPROM) =======================
@@ -106,9 +115,7 @@ public class MarketCardApplet extends Applet {
     private final byte[] wrappedDek;
     private byte triesLeft;
     private boolean locked;
-    private final byte[] lockUntil;   // 4 byte, giay
     private final byte[] lastSeen;    // 4 byte, giay
-    private final byte[] lockDuration;
 
     private final byte[] infoIv;
     private final byte[] infoEnc;
@@ -124,9 +131,12 @@ public class MarketCardApplet extends Applet {
     private final KeyPair rsaPair;
     private final RSAPrivateKey rsaPriv;
     private final RSAPublicKey rsaPub;
+    /** Khoa cong khai cua quan tri vien - dung de kiem tra lenh mo khoa the. */
+    private final RSAPublicKey adminPub;
 
     // ======================= Du lieu tam (RAM) =======================
-    private final boolean[] session;  // session[0] = da xac thuc PIN trong phien nay
+    private final boolean[] session;  // [0] = da xac thuc PIN; [1] = da cap nonce admin (dung 1 lan)
+    private final byte[] adminNonce;
     private final byte[] in;          // du lieu lenh nhan duoc
     private final byte[] work;        // vung nho tinh toan
     private final AESKey dekKey;      // khoa du lieu (chi ton tai trong RAM sau khi nhap PIN)
@@ -148,10 +158,7 @@ public class MarketCardApplet extends Applet {
         wrappedDek = new byte[AES_LEN];
         triesLeft = MAX_PIN_TRIES;
         locked = false;
-        lockUntil = new byte[4];
         lastSeen = new byte[4];
-        lockDuration = new byte[4];
-        Util.setShort(lockDuration, (short) 2, LOCK_SECONDS);
 
         infoIv = new byte[AES_LEN];
         infoEnc = new byte[INFO_MAX];
@@ -167,8 +174,11 @@ public class MarketCardApplet extends Applet {
         rsaPair = new KeyPair(KeyPair.ALG_RSA, KeyBuilder.LENGTH_RSA_1024);
         rsaPriv = (RSAPrivateKey) rsaPair.getPrivate();
         rsaPub = (RSAPublicKey) rsaPair.getPublic();
+        adminPub = (RSAPublicKey) KeyBuilder.buildKey(KeyBuilder.TYPE_RSA_PUBLIC,
+                KeyBuilder.LENGTH_RSA_1024, false);
 
-        session = JCSystem.makeTransientBooleanArray((short) 1, JCSystem.CLEAR_ON_DESELECT);
+        session = JCSystem.makeTransientBooleanArray((short) 2, JCSystem.CLEAR_ON_DESELECT);
+        adminNonce = JCSystem.makeTransientByteArray(ADMIN_NONCE_LEN, JCSystem.CLEAR_ON_DESELECT);
         in = JCSystem.makeTransientByteArray(BUF_LEN, JCSystem.CLEAR_ON_DESELECT);
         work = JCSystem.makeTransientByteArray(BUF_LEN, JCSystem.CLEAR_ON_DESELECT);
         dekKey = (AESKey) KeyBuilder.buildKey(KeyBuilder.TYPE_AES_TRANSIENT_DESELECT,
@@ -189,6 +199,7 @@ public class MarketCardApplet extends Applet {
 
     public void deselect() {
         session[0] = false;
+        session[1] = false;
         dekKey.clearKey();
         kekKey.clearKey();
     }
@@ -219,6 +230,9 @@ public class MarketCardApplet extends Applet {
             case INS_PAY:           payOrTopUp(apdu, true); break;
             case INS_TOPUP:         payOrTopUp(apdu, false); break;
             case INS_AUTH:          authenticate(apdu); break;
+            case INS_SET_ADMIN_KEY: setAdminKey(apdu); break;
+            case INS_ADMIN_CHALLENGE: adminChallenge(apdu); break;
+            case INS_ADMIN_UNLOCK:  adminUnlock(apdu); break;
             default:
                 ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
         }
@@ -231,6 +245,9 @@ public class MarketCardApplet extends Applet {
     private void initCard(APDU apdu) {
         if (state != STATE_EMPTY) {
             ISOException.throwIt(SW_ALREADY_ISSUED);
+        }
+        if (!adminPub.isInitialized()) {
+            ISOException.throwIt(SW_NO_ADMIN_KEY);
         }
         short lc = receiveAll(apdu);
         if (lc < 2) {
@@ -272,7 +289,6 @@ public class MarketCardApplet extends Applet {
         JCSystem.beginTransaction();
         Util.arrayFillNonAtomic(work, (short) 0, (short) 4, (byte) 0);
         Util.arrayCopy(work, (short) 0, balance, (short) 0, (short) 4);
-        Util.arrayCopy(work, (short) 0, lockUntil, (short) 0, (short) 4);
         Util.arrayCopy(work, (short) 0, lastSeen, (short) 0, (short) 4);
         txCounter = 0;
         triesLeft = MAX_PIN_TRIES;
@@ -299,8 +315,67 @@ public class MarketCardApplet extends Applet {
     }
 
     // =====================================================================
+    //  NAP KHOA CONG KHAI ADMIN (chi khi the con TRANG, truoc INIT)
+    //  Data: [modulus 128][exponent 1..4]
+    // =====================================================================
+    private void setAdminKey(APDU apdu) {
+        if (state != STATE_EMPTY) {
+            ISOException.throwIt(SW_ALREADY_ISSUED);  // the da phat hanh: khong ai doi duoc khoa admin
+        }
+        short lc = receiveAll(apdu);
+        if (lc <= RSA_LEN || lc > (short) (RSA_LEN + 4)) {
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+        JCSystem.beginTransaction();
+        adminPub.setModulus(in, (short) 0, RSA_LEN);
+        adminPub.setExponent(in, RSA_LEN, (short) (lc - RSA_LEN));
+        JCSystem.commitTransaction();
+    }
+
+    // =====================================================================
+    //  MO KHOA THE BOI ADMIN (RSA challenge-response)
+    //  B1. ADMIN_CHALLENGE -> the tra ve nonce ngau nhien 16 byte (chi dung 1 lan)
+    //  B2. ADMIN_UNLOCK, Data = chu ky admin tren ['U'][cardId 8][nonce 16]
+    //      -> dung: mo khoa, dat lai so lan thu = 3
+    // =====================================================================
+    private void adminChallenge(APDU apdu) {
+        requireIssued();
+        rng.generateData(adminNonce, (short) 0, ADMIN_NONCE_LEN);
+        session[1] = true;
+        send(apdu, adminNonce, (short) 0, ADMIN_NONCE_LEN);
+    }
+
+    private void adminUnlock(APDU apdu) {
+        requireIssued();
+        short lc = receiveAll(apdu);
+        if (!session[1]) {
+            ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);  // chua xin nonce
+        }
+        session[1] = false;  // nonce chi dung mot lan (chong phat lai)
+        if (lc != RSA_LEN || !adminPub.isInitialized()) {
+            ISOException.throwIt(SW_ADMIN_AUTH_FAILED);
+        }
+        short o = 0;
+        work[o++] = (byte) 'U';
+        o = Util.arrayCopyNonAtomic(cardId, (short) 0, work, o, CARD_ID_LEN);
+        o = Util.arrayCopyNonAtomic(adminNonce, (short) 0, work, o, ADMIN_NONCE_LEN);
+        rsaSig.init(adminPub, Signature.MODE_VERIFY);
+        boolean ok = rsaSig.verify(work, (short) 0, o, in, (short) 0, lc);
+        Util.arrayFillNonAtomic(adminNonce, (short) 0, ADMIN_NONCE_LEN, (byte) 0);
+        if (!ok) {
+            ISOException.throwIt(SW_ADMIN_AUTH_FAILED);
+        }
+        JCSystem.beginTransaction();
+        locked = false;
+        triesLeft = MAX_PIN_TRIES;
+        JCSystem.commitTransaction();
+    }
+
+    // =====================================================================
     //  TRANG THAI THE (khong can PIN)
-    //  [state][cardId 8][triesLeft][locked][lockUntil 4][lastSeen 4][maxTries][lockSeconds 2]
+    //  [state][cardId 8][triesLeft][locked][lockUntil 4][lastSeen 4][maxTries][lockSeconds 2][adminKey]
+    //  lockUntil = 0, lockSeconds = 0: khoa khong tu het han, cho admin mo.
+    //  adminKey = 1 neu the da co khoa cong khai admin.
     // =====================================================================
     private void getStatus(APDU apdu) {
         short o = 0;
@@ -308,10 +383,12 @@ public class MarketCardApplet extends Applet {
         o = Util.arrayCopyNonAtomic(cardId, (short) 0, work, o, CARD_ID_LEN);
         work[o++] = triesLeft;
         work[o++] = locked ? (byte) 1 : (byte) 0;
-        o = Util.arrayCopyNonAtomic(lockUntil, (short) 0, work, o, (short) 4);
+        Util.arrayFillNonAtomic(work, o, (short) 4, (byte) 0);
+        o += 4;
         o = Util.arrayCopyNonAtomic(lastSeen, (short) 0, work, o, (short) 4);
         work[o++] = MAX_PIN_TRIES;
-        o = Util.setShort(work, o, LOCK_SECONDS);
+        o = Util.setShort(work, o, (short) 0);
+        work[o++] = adminPub.isInitialized() ? (byte) 1 : (byte) 0;
         send(apdu, work, (short) 0, o);
     }
 
@@ -542,11 +619,11 @@ public class MarketCardApplet extends Applet {
     }
 
     // =====================================================================
-    //  LOGIC PIN + KHOA THE CO THOI HAN
+    //  LOGIC PIN + KHOA THE (cho admin mo)
     // =====================================================================
     /**
      * Kiem tra PIN. Neu dung: mo phien, nap DEK vao RAM.
-     * Neu sai: giam so lan thu; het luot -> khoa the LOCK_SECONDS giay.
+     * Neu sai: giam so lan thu; het luot -> khoa the cho den khi admin mo khoa.
      */
     private void checkPin(byte[] data, short timeOff, short pinOff, byte pinLen) {
         requireIssued();
@@ -557,15 +634,8 @@ public class MarketCardApplet extends Applet {
             lockCard();
         }
         if (locked) {
-            if (compare32(lastSeen, (short) 0, lockUntil, (short) 0) >= 0) {
-                // Het thoi gian khoa -> tu dong mo khoa
-                JCSystem.beginTransaction();
-                locked = false;
-                triesLeft = MAX_PIN_TRIES;
-                JCSystem.commitTransaction();
-            } else {
-                ISOException.throwIt(SW_CARD_LOCKED);
-            }
+            // Khoa khong tu het han: ke ca PIN dung cung bi tu choi cho den khi admin mo khoa
+            ISOException.throwIt(SW_CARD_LOCKED);
         }
         if (pinLen < MIN_PIN_LEN || pinLen > MAX_PIN_LEN) {
             ISOException.throwIt(SW_BAD_PIN_FORMAT);
@@ -593,9 +663,7 @@ public class MarketCardApplet extends Applet {
     }
 
     private void lockCard() {
-        add32(lastSeen, (short) 0, lockDuration, (short) 0, work, (short) 200);
         JCSystem.beginTransaction();
-        Util.arrayCopy(work, (short) 200, lockUntil, (short) 0, (short) 4);
         triesLeft = 0;
         locked = true;
         JCSystem.commitTransaction();

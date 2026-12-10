@@ -4,7 +4,9 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
+import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.spec.RSAPublicKeySpec;
@@ -39,6 +41,9 @@ public class SmartCardWork {
     private static final int INS_PAY = 0x41;
     private static final int INS_TOPUP = 0x42;
     private static final int INS_AUTH = 0x50;
+    private static final int INS_SET_ADMIN_KEY = 0x14;
+    private static final int INS_ADMIN_CHALLENGE = 0x60;
+    private static final int INS_ADMIN_UNLOCK = 0x61;
 
     public static final int PHOTO_MAX = 8192;
     private static final int CHUNK = 128;
@@ -96,6 +101,44 @@ public class SmartCardWork {
         d.write(i, 0, i.length);
         byte[] id = call(INS_INIT, 0, 0, d.toByteArray(), true);
         return Hex.of(id);
+    }
+
+    /** Nap khoa cong khai admin (RSA-1024) vao the TRANG - phai goi truoc initCard. */
+    public synchronized void setAdminKey(RSAPublicKey adminPub) throws Exception {
+        byte[] mod = unsigned(adminPub.getModulus(), 128);
+        byte[] exp = unsigned(adminPub.getPublicExponent(), -1);
+        ByteArrayOutputStream d = new ByteArrayOutputStream();
+        d.write(mod);
+        d.write(exp);
+        call(INS_SET_ADMIN_KEY, 0, 0, d.toByteArray(), false);
+    }
+
+    /**
+     * Admin mo khoa the: xin nonce dung 1 lan, ky ['U' || cardId || nonce] bang khoa bi mat admin
+     * (chi co tren may tram khi admin dang nhap), gui chu ky cho the kiem tra.
+     */
+    public synchronized void adminUnlock(String cardIdHex, PrivateKey adminPriv) throws Exception {
+        byte[] nonce = call(INS_ADMIN_CHALLENGE, 0, 0, null, true);
+        ByteArrayOutputStream m = new ByteArrayOutputStream();
+        m.write('U');
+        m.write(hexToBytes(cardIdHex));
+        m.write(nonce);
+        Signature s = Signature.getInstance("SHA1withRSA");
+        s.initSign(adminPriv);
+        s.update(m.toByteArray());
+        call(INS_ADMIN_UNLOCK, 0, 0, s.sign(), false);
+    }
+
+    /** So nguyen khong dau dang big-endian; len = -1: do dai tu nhien. */
+    private static byte[] unsigned(BigInteger v, int len) {
+        byte[] b = v.toByteArray();
+        if (b.length > 1 && b[0] == 0) {
+            b = Arrays.copyOfRange(b, 1, b.length);
+        }
+        if (len > 0 && b.length != len) {
+            throw new IllegalArgumentException("Khóa quản trị viên phải là RSA-1024.");
+        }
+        return b;
     }
 
     /** Doc khoa cong khai RSA cua the. */

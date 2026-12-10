@@ -49,8 +49,8 @@ import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
-import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.AbstractDocument;
@@ -60,6 +60,9 @@ public class MainFrame extends JFrame {
 
     private final SmartCardWork card = new SmartCardWork();
     private final Database db;
+    private final Accounts accounts;
+    private final Accounts.Session session;
+    private final Runnable onLogout;
     private TrayIcon trayIcon;
 
     // ---- trang thai ----
@@ -120,6 +123,13 @@ public class MainFrame extends JFrame {
             "Trạng thái", "Xác thực", "Ghi chú");
     private final DefaultTableModel notiModel = readOnlyModel("Thời gian", "Tiêu đề", "Nội dung");
 
+    // ---- quan tri (admin) ----
+    private final JLabel adminCardInfo = new JLabel();
+    private final JButton btnUnlock = Ui.button("Mở khóa thẻ", Ui.DANGER);
+    private final DefaultTableModel accountModel = readOnlyModel("Tên đăng nhập", "Họ tên", "Vai trò", "Ngày tạo");
+    private final DefaultTableModel auditModel = readOnlyModel("Thời gian", "Tài khoản", "Thao tác", "Mã thẻ",
+            "Chi tiết");
+
     // ---- nhat ky APDU ----
     private final JTextArea logArea = new JTextArea();
 
@@ -129,9 +139,12 @@ public class MainFrame extends JFrame {
 
     private record PayOutcome(TxReceipt receipt, boolean declined, long balance, CardStatus status) { }
 
-    public MainFrame(Database db) {
-        super("MarketCard – Thẻ thanh toán siêu thị (Smart Card)");
+    public MainFrame(Database db, Accounts accounts, Accounts.Session session, Runnable onLogout) {
+        super("MarketCard – Thẻ thanh toán siêu thị (Smart Card) – " + session.role.label + ": " + session.username);
         this.db = db;
+        this.accounts = accounts;
+        this.session = session;
+        this.onLogout = onLogout;
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -154,11 +167,17 @@ public class MainFrame extends JFrame {
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.setFont(Ui.FONT_BOLD);
-        tabs.addTab("  Phát hành thẻ  ", wrap(buildIssueTab()));
+        // Phan quyen: tab Phat hanh the va Quan tri chi danh cho admin
+        if (session.isAdmin()) {
+            tabs.addTab("  Phát hành thẻ  ", wrap(buildIssueTab()));
+        }
         tabs.addTab("  Tài khoản chủ thẻ  ", wrap(buildAccountTab()));
         tabs.addTab("  Thanh toán  ", wrap(buildPosTab()));
         tabs.addTab("  Nạp tiền  ", wrap(buildTopUpTab()));
         tabs.addTab("  Lịch sử & Thông báo  ", wrap(buildHistoryTab()));
+        if (session.isAdmin()) {
+            tabs.addTab("  Quản trị  ", wrap(buildAdminTab()));
+        }
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, buildLogPanel());
         split.setResizeWeight(0.8);
@@ -176,7 +195,22 @@ public class MainFrame extends JFrame {
         loadProducts();
         setAccountEditable(false);
         updateChips();
-        new Timer(1000, e -> updateLockChip()).start();
+        log("Đăng nhập: " + session.username + " (" + session.role.label + ")");
+    }
+
+    /** Dang xuat tai khoan phan mem: ngat the, dong cua so, quay lai man hinh dang nhap. */
+    private void logoutApp() {
+        if (JOptionPane.showConfirmDialog(this, "Đăng xuất tài khoản " + session.username + "?", "Đăng xuất",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        accounts.audit(session.username, "LOGOUT", null, "Đăng xuất");
+        card.disconnect();
+        if (trayIcon != null) {
+            SystemTray.getSystemTray().remove(trayIcon);
+        }
+        dispose();
+        SwingUtilities.invokeLater(onLogout);
     }
 
     // =====================================================================
@@ -231,9 +265,28 @@ public class MainFrame extends JFrame {
         bar.add(Box.createHorizontalStrut(12));
         bar.add(lblBusy);
 
+        // Tai khoan dang nhap + vai tro (tu dong theo tai khoan)
+        JPanel userBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        userBar.setBackground(Color.WHITE);
+        JLabel chipUser = Ui.chip(session.role.label + ": " + session.username,
+                session.isAdmin() ? Ui.DANGER : Ui.INFO);
+        JButton btnPw = Ui.button("Đổi mật khẩu", Ui.GRAY);
+        btnPw.addActionListener(e -> LoginDialog.askChange(this, accounts, session, null));
+        JButton btnOut = Ui.button("Đăng xuất phần mềm", Ui.GRAY);
+        btnOut.addActionListener(e -> logoutApp());
+        userBar.add(chipUser);
+        userBar.add(btnPw);
+        userBar.add(btnOut);
+        JPanel barRow = new JPanel(new BorderLayout());
+        barRow.setBackground(Color.WHITE);
+        barRow.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Ui.BORDER));
+        bar.setBorder(null);
+        barRow.add(bar, BorderLayout.CENTER);
+        barRow.add(userBar, BorderLayout.EAST);
+
         JPanel top = new JPanel(new BorderLayout());
         top.add(header, BorderLayout.NORTH);
-        top.add(bar, BorderLayout.SOUTH);
+        top.add(barRow, BorderLayout.SOUTH);
         return top;
     }
 
@@ -306,6 +359,10 @@ public class MainFrame extends JFrame {
     }
 
     private void issueCard() {
+        if (!session.isAdmin()) {
+            error("Chỉ quản trị viên (admin) mới được phát hành thẻ.");
+            return;
+        }
         if (!requireConnected()) {
             return;
         }
@@ -329,7 +386,10 @@ public class MainFrame extends JFrame {
         }
         byte[] photo = issuePhoto;
         runCard("Đang phát hành thẻ…", () -> {
+            // Nap khoa cong khai admin vao the truoc -> sau nay chi admin mo khoa duoc the
+            card.setAdminKey(accounts.adminPublicKey());
             String id = card.initCard(pin, info);
+            accounts.audit(session.username, "ISSUE_CARD", id, "Phát hành thẻ cho " + info.fullName);
             if (photo != null) {
                 card.uploadPhoto(photo);
             }
@@ -951,6 +1011,203 @@ public class MainFrame extends JFrame {
     }
 
     // =====================================================================
+    //  TAB QUAN TRI (chi admin): mo khoa the, tai khoan, nhat ky
+    // =====================================================================
+    private JComponent buildAdminTab() {
+        JPanel root = new JPanel(new BorderLayout(0, 12));
+        root.setOpaque(false);
+
+        JPanel unlock = Ui.card("Mở khóa thẻ bị khóa do nhập sai PIN");
+        unlock.setLayout(new BorderLayout(0, 10));
+        adminCardInfo.setFont(Ui.FONT);
+        adminCardInfo.setVerticalAlignment(SwingConstants.TOP);
+        unlock.add(adminCardInfo, BorderLayout.CENTER);
+        btnUnlock.addActionListener(e -> unlockCard());
+        unlock.add(Ui.row(btnUnlock), BorderLayout.SOUTH);
+
+        JPanel acc = Ui.card("Tài khoản phần mềm");
+        acc.setLayout(new BorderLayout(0, 8));
+        JTable accTable = new JTable(accountModel);
+        Ui.styleTable(accTable);
+        accTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JScrollPane accScroll = new JScrollPane(accTable);
+        accScroll.setPreferredSize(new Dimension(420, 150));
+        acc.add(accScroll, BorderLayout.CENTER);
+        JButton btnAdd = Ui.button("Thêm tài khoản", Ui.PRIMARY);
+        btnAdd.addActionListener(e -> addAccount());
+        JButton btnDel = Ui.button("Xóa tài khoản", Ui.DANGER);
+        btnDel.addActionListener(e -> {
+            int row = accTable.getSelectedRow();
+            if (row < 0) {
+                error("Hãy chọn tài khoản cần xóa.");
+                return;
+            }
+            deleteAccount((String) accountModel.getValueAt(row, 0));
+        });
+        acc.add(Ui.row(btnAdd, btnDel), BorderLayout.SOUTH);
+
+        JPanel topRow = new JPanel(new GridLayout(1, 2, 16, 0));
+        topRow.setOpaque(false);
+        topRow.add(unlock);
+        topRow.add(acc);
+        root.add(topRow, BorderLayout.NORTH);
+
+        JPanel audit = Ui.card("Nhật ký quản trị (đăng nhập, phát hành, mở khóa thẻ…)");
+        audit.setLayout(new BorderLayout(0, 8));
+        JTable auditTable = new JTable(auditModel);
+        Ui.styleTable(auditTable);
+        auditTable.getColumnModel().getColumn(0).setPreferredWidth(150);
+        auditTable.getColumnModel().getColumn(4).setPreferredWidth(380);
+        audit.add(new JScrollPane(auditTable), BorderLayout.CENTER);
+        JButton btnReload = Ui.button("Làm mới", Ui.INFO);
+        btnReload.addActionListener(e -> loadAdminData());
+        audit.add(Ui.row(btnReload), BorderLayout.SOUTH);
+        root.add(audit, BorderLayout.CENTER);
+
+        loadAdminData();
+        updateAdminPanel();
+        return root;
+    }
+
+    private void loadAdminData() {
+        if (!session.isAdmin()) {
+            return;
+        }
+        accountModel.setRowCount(0);
+        auditModel.setRowCount(0);
+        try {
+            for (Accounts.Account a : accounts.listAccounts()) {
+                accountModel.addRow(new Object[]{a.username, a.fullName, a.role.label, a.createdAt});
+            }
+            for (Accounts.AuditRow r : accounts.auditLog(200)) {
+                auditModel.addRow(new Object[]{r.createdAt, r.username, actionText(r.action),
+                    r.cardId == null ? "" : r.cardId, r.detail == null ? "" : r.detail});
+            }
+        } catch (Exception e) {
+            log("Không đọc được dữ liệu quản trị.");
+        }
+    }
+
+    private static String actionText(String a) {
+        switch (a) {
+            case "LOGIN": return "Đăng nhập";
+            case "LOGOUT": return "Đăng xuất";
+            case "ISSUE_CARD": return "Phát hành thẻ";
+            case "UNLOCK_CARD": return "Mở khóa thẻ";
+            case "CREATE_ACCOUNT": return "Tạo tài khoản";
+            case "DELETE_ACCOUNT": return "Xóa tài khoản";
+            case "CHANGE_PASSWORD": return "Đổi mật khẩu";
+            default: return a;
+        }
+    }
+
+    /** Cap nhat khung "Mo khoa the" theo trang thai the dang cam. */
+    private void updateAdminPanel() {
+        if (!session.isAdmin()) {
+            return;
+        }
+        String html;
+        boolean canUnlock = false;
+        if (!card.isConnected() || status == null) {
+            html = "Chưa kết nối thẻ. Chọn đầu đọc và bấm <b>Kết nối</b>.";
+        } else if (!status.issued) {
+            html = "Thẻ trắng (chưa phát hành).";
+        } else if (!status.adminKey) {
+            html = "Thẻ <b>" + status.cardId + "</b> được phát hành trước khi có chức năng phân quyền nên "
+                    + "<b>không có khóa quản trị viên</b>.<br>Không thể mở khóa – hãy phát hành thẻ mới.";
+        } else if (status.locked) {
+            html = "Thẻ <b>" + status.cardId + "</b>: <span style='color:#DC2626'><b>ĐANG BỊ KHÓA</b></span>"
+                    + " (nhập sai PIN " + status.maxTries + " lần).<br><br>"
+                    + "Kiểm tra giấy tờ tùy thân của chủ thẻ trước khi mở khóa. Mở khóa sẽ đặt lại "
+                    + status.maxTries + " lần nhập PIN; mã PIN giữ nguyên.";
+            canUnlock = true;
+        } else {
+            html = "Thẻ <b>" + status.cardId + "</b>: <span style='color:#16A34A'><b>không bị khóa</b></span>"
+                    + " – còn " + status.triesLeft + "/" + status.maxTries + " lần nhập PIN.";
+        }
+        adminCardInfo.setText("<html><div style='width:380px'>" + html + "</div></html>");
+        btnUnlock.setEnabled(canUnlock);
+    }
+
+    private void unlockCard() {
+        if (!session.isAdmin()) {
+            error("Chỉ quản trị viên (admin) mới được mở khóa thẻ.");
+            return;
+        }
+        if (!requireIssued() || !status.locked || !status.adminKey) {
+            updateAdminPanel();
+            return;
+        }
+        String id = status.cardId;
+        if (JOptionPane.showConfirmDialog(this, "Đã xác minh danh tính chủ thẻ?\nMở khóa thẻ " + id + "?",
+                "Mở khóa thẻ", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        runCard("Đang mở khóa thẻ…", () -> {
+            accounts.unlockCard(session, card, id);
+            return card.getStatus();
+        }, s -> {
+            status = s;
+            updateChips();
+            loadAdminData();
+            notifyUser("Thẻ đã được mở khóa", "Quản trị viên " + session.username + " đã mở khóa thẻ " + id
+                    + ".\nChủ thẻ có " + s.maxTries + " lần nhập mã PIN.", TrayIcon.MessageType.INFO, true);
+        });
+    }
+
+    private void addAccount() {
+        JTextField tfUser = Ui.field(18);
+        JTextField tfName = Ui.field(18);
+        javax.swing.JPasswordField pf = Ui.passwordField();
+        JComboBox<Accounts.Role> cbRole = new JComboBox<>(new Accounts.Role[]{Accounts.Role.USER, Accounts.Role.ADMIN});
+        cbRole.setFont(Ui.FONT);
+        cbRole.setRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(javax.swing.JList<?> l, Object v, int i, boolean s,
+                                                          boolean f) {
+                return super.getListCellRendererComponent(l, ((Accounts.Role) v).label, i, s, f);
+            }
+        });
+        JPanel form = Ui.form();
+        Ui.addRow(form, 0, "Tên đăng nhập", tfUser);
+        Ui.addRow(form, 1, "Họ tên", tfName);
+        Ui.addRow(form, 2, "Mật khẩu ban đầu", pf);
+        Ui.addRow(form, 3, "Vai trò", cbRole);
+        while (JOptionPane.showConfirmDialog(this, form, "Thêm tài khoản", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            try {
+                accounts.createAccount(session, tfUser.getText(), tfName.getText(), new String(pf.getPassword()),
+                        (Accounts.Role) cbRole.getSelectedItem());
+                log("Đã tạo tài khoản " + tfUser.getText().trim() + " (người dùng phải đổi mật khẩu khi đăng nhập lần đầu).");
+                loadAdminData();
+                return;
+            } catch (IllegalArgumentException | SecurityException ex) {
+                error(ex.getMessage());
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                error("Không tạo được tài khoản. Vui lòng thử lại.");
+                return;
+            }
+        }
+    }
+
+    private void deleteAccount(String username) {
+        if (JOptionPane.showConfirmDialog(this, "Xóa tài khoản " + username + "?", "Xóa tài khoản",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            accounts.deleteAccount(session, username);
+            loadAdminData();
+        } catch (IllegalArgumentException | SecurityException ex) {
+            error(ex.getMessage());
+        } catch (Exception ex) {
+            ex.printStackTrace();
+            error("Không xóa được tài khoản. Vui lòng thử lại.");
+        }
+    }
+
+    // =====================================================================
     //  NHAT KY APDU
     // =====================================================================
     private JComponent buildLogPanel() {
@@ -1093,11 +1350,13 @@ public class MainFrame extends JFrame {
             if (ce.isWrongPin()) {
                 notifyUser("Cảnh báo: nhập sai mã PIN", ce.getMessage()
                         + "\nNếu nhập sai " + (status == null ? 3 : status.maxTries)
-                        + " lần liên tiếp, thẻ sẽ bị khóa tạm thời.", TrayIcon.MessageType.WARNING, true);
+                        + " lần liên tiếp, thẻ sẽ bị khóa và chỉ quản trị viên mới mở được.",
+                        TrayIcon.MessageType.WARNING, true);
             } else if (ce.isLocked()) {
-                int mins = status == null ? 5 : Math.max(1, status.lockSeconds / 60);
-                notifyUser("Thẻ bị KHÓA tạm thời", "Nhập sai mã PIN quá số lần cho phép.\n"
-                        + "Thẻ tự động mở khóa sau khoảng " + mins + " phút.", TrayIcon.MessageType.ERROR, true);
+                notifyUser("Thẻ bị KHÓA", "Nhập sai mã PIN quá số lần cho phép.\n"
+                        + "Thẻ chỉ được mở lại bởi quản trị viên (admin) tại quầy dịch vụ khách hàng."
+                        + (session.isAdmin() ? "\nQuản trị viên: vào tab \"Quản trị\" để mở khóa." : ""),
+                        TrayIcon.MessageType.ERROR, true);
             } else {
                 error(ce.getMessage());
             }
@@ -1152,6 +1411,7 @@ public class MainFrame extends JFrame {
             }
         }
         updateLockChip();
+        updateAdminPanel();
     }
 
     private void updateLockChip() {
@@ -1159,12 +1419,7 @@ public class MainFrame extends JFrame {
             chipLock.setVisible(false);
             return;
         }
-        long rem = status.remainingLockSeconds();
-        if (rem > 0) {
-            Ui.setChip(chipLock, String.format("THẺ BỊ KHÓA – còn %02d:%02d", rem / 60, rem % 60), Ui.DANGER);
-        } else {
-            Ui.setChip(chipLock, "Hết thời gian khóa – có thể nhập PIN lại", Ui.ACCENT);
-        }
+        Ui.setChip(chipLock, "THẺ BỊ KHÓA – cần quản trị viên mở khóa", Ui.DANGER);
         chipLock.setVisible(true);
     }
 
@@ -1212,12 +1467,10 @@ public class MainFrame extends JFrame {
     /** Kiem tra nhanh phia may tram (the van la noi quyet dinh cuoi cung). */
     private boolean checkNotLocked() {
         if (status != null && status.locked) {
-            long rem = status.remainingLockSeconds();
-            if (rem > 0) {
-                error(String.format("Thẻ đang bị khóa tạm thời do nhập sai PIN 3 lần.%nVui lòng thử lại sau %02d:%02d.",
-                        rem / 60, rem % 60));
-                return false;
-            }
+            error("Thẻ đang bị khóa do nhập sai PIN 3 lần.\n"
+                    + (session.isAdmin() ? "Vào tab \"Quản trị\" để mở khóa thẻ."
+                    : "Chỉ quản trị viên (admin) mới mở khóa được thẻ."));
+            return false;
         }
         return true;
     }

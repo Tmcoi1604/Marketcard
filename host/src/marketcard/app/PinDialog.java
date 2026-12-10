@@ -29,7 +29,7 @@ public final class PinDialog {
             String tries = "";
             if (st != null && st.issued) {
                 tries = "<br><span style='color:#64748B'>Còn " + st.triesLeft + "/" + st.maxTries
-                        + " lần thử trước khi thẻ bị khóa tạm thời.</span>";
+                        + " lần thử trước khi thẻ bị khóa (chỉ quản trị viên mở được).</span>";
             }
             p.add(new JLabel("<html>" + message.replace("\n", "<br>") + tries + "</html>"), BorderLayout.NORTH);
             p.add(pf, BorderLayout.CENTER);

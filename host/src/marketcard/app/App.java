@@ -14,8 +14,10 @@ public class App {
             } catch (Exception ignored) {
             }
             Database db;
+            Accounts accounts;
             try {
                 db = new Database("data/marketcard.db");
+                accounts = new Accounts(db);
             } catch (Exception e) {
                 e.printStackTrace();
                 JOptionPane.showMessageDialog(null, "Không thể khởi động ứng dụng. Vui lòng thử lại sau.",
@@ -23,7 +25,18 @@ public class App {
                 System.exit(1);
                 return;
             }
-            new MainFrame(db).setVisible(true);
+            startSession(db, accounts);
         });
+    }
+
+    /** Dang nhap -> mo cua so chinh theo vai tro; dang xuat -> quay lai man hinh dang nhap. */
+    static void startSession(Database db, Accounts accounts) {
+        Accounts.Session session = LoginDialog.show(accounts);
+        if (session == null) {
+            db.close();
+            System.exit(0);
+            return;
+        }
+        new MainFrame(db, accounts, session, () -> startSession(db, accounts)).setVisible(true);
     }
 }

@@ -90,6 +90,11 @@ public class Database implements AutoCloseable {
         seedProducts();
     }
 
+    /** Ket noi dung chung cho cac lop khac (vd Accounts). */
+    Connection connection() {
+        return conn;
+    }
+
     private void createSchema() throws SQLException {
         try (Statement st = conn.createStatement()) {
             st.execute("PRAGMA foreign_keys = ON");

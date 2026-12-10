@@ -11,6 +11,8 @@ public class CardOpException extends Exception {
     public static final int SW_ALREADY_ISSUED = 0x6A93;
     public static final int SW_BAD_PIN_FORMAT = 0x6A94;
     public static final int SW_SECURITY_NOT_SATISFIED = 0x6982;
+    public static final int SW_ADMIN_AUTH_FAILED = 0x6A95;
+    public static final int SW_NO_ADMIN_KEY = 0x6A96;
 
     private final int sw;
 
@@ -50,7 +52,10 @@ public class CardOpException extends Exception {
         }
         switch (sw) {
             case SW_OK: return "Thành công";
-            case SW_CARD_LOCKED: return "Thẻ đang bị KHÓA TẠM THỜI do nhập sai PIN quá 3 lần.";
+            case SW_CARD_LOCKED: return "Thẻ đang bị KHÓA do nhập sai PIN 3 lần. Liên hệ quản trị viên (admin) để mở khóa.";
+            case SW_ADMIN_AUTH_FAILED: return "Xác thực quản trị viên thất bại (chữ ký mở khóa không hợp lệ).";
+            case SW_NO_ADMIN_KEY: return "Thẻ chưa được nạp khóa quản trị viên.";
+            case 0x6985: return "Chưa đủ điều kiện thực hiện lệnh.";
             case SW_INSUFFICIENT_FUNDS: return "Số dư trong thẻ không đủ để thanh toán.";
             case SW_BALANCE_OVERFLOW: return "Số dư vượt quá giới hạn cho phép của thẻ.";
             case SW_NOT_ISSUED: return "Thẻ chưa được phát hành (khởi tạo).";
