@@ -90,6 +90,17 @@ public class MainFrame extends JFrame {
     private final JTextField isAddress = Ui.field(22);
     private final JLabel isPhotoBox = Ui.photoBox(120, 150);
 
+    // ---- yeu cau tao the tu backend (ApiServer) ----
+    private final CardRequests cardRequests;
+    private final DefaultTableModel requestModel = readOnlyModel("Mã yêu cầu", "Mã KH", "Họ tên", "Số điện thoại",
+            "Ngày sinh", "Ảnh", "Gửi lúc");
+    private final JTable requestTable = new JTable(requestModel);
+    private final List<CardRequests.Request> pendingRequests = new ArrayList<>();
+    private final JLabel isRequestLabel = new JLabel(" ");
+    private final JLabel requestCount = new JLabel(" ");
+    /** Yeu cau dang duoc nap vao form phat hanh (null = phat hanh truc tiep tai quay). */
+    private CardRequests.Request issueRequest;
+
     // ---- tai khoan ----
     private final JLabel acPhoto = Ui.photoBox(150, 190);
     private final JLabel acName = new JLabel("Chưa đăng nhập", SwingConstants.CENTER);
@@ -146,6 +157,7 @@ public class MainFrame extends JFrame {
         this.accounts = accounts;
         this.session = session;
         this.onLogout = onLogout;
+        this.cardRequests = openCardRequests(db);
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -295,6 +307,52 @@ public class MainFrame extends JFrame {
     //  TAB 1: PHAT HANH THE
     // =====================================================================
     private JComponent buildIssueTab() {
+        JPanel root = new ScrollablePanel(new BorderLayout(0, 12));
+        root.setBackground(Ui.BG);
+        root.add(buildIssueForm(), BorderLayout.NORTH);
+        root.add(buildRequestPanel(), BorderLayout.CENTER);
+        // Man hinh thap: cuon doc thay vi ep bang yeu cau mat chieu cao
+        JScrollPane sp = new JScrollPane(root, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        sp.setBorder(null);
+        sp.getViewport().setBackground(Ui.BG);
+        sp.getVerticalScrollBar().setUnitIncrement(16);
+        return sp;
+    }
+
+    /** Panel rong theo khung cuon, cao toi thieu bang kich thuoc uu tien (gian ra khi cua so lon). */
+    private static final class ScrollablePanel extends JPanel implements javax.swing.Scrollable {
+        ScrollablePanel(java.awt.LayoutManager lm) {
+            super(lm);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) {
+            return r.height;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() != null && getParent().getHeight() > getPreferredSize().height;
+        }
+    }
+
+    private JComponent buildIssueForm() {
         JPanel root = new JPanel(new GridBagLayout());
         root.setOpaque(false);
 
@@ -313,6 +371,16 @@ public class MainFrame extends JFrame {
         note.setFont(Ui.FONT);
         note.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
         left.add(note, BorderLayout.CENTER);
+        JButton btnClearReq = Ui.button("Xóa form", Ui.GRAY);
+        btnClearReq.addActionListener(e -> clearIssueForm());
+        isRequestLabel.setFont(Ui.FONT_BOLD);
+        isRequestLabel.setForeground(Ui.INFO);
+        JPanel reqRow = new JPanel(new BorderLayout(8, 0));
+        reqRow.setOpaque(false);
+        reqRow.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+        reqRow.add(isRequestLabel, BorderLayout.CENTER);
+        reqRow.add(btnClearReq, BorderLayout.EAST);
+        left.add(reqRow, BorderLayout.SOUTH);
 
         JPanel right = Ui.card("Ảnh & mã PIN ban đầu");
         right.setLayout(new GridBagLayout());
@@ -386,16 +454,28 @@ public class MainFrame extends JFrame {
             return;
         }
         byte[] photo = issuePhoto;
+        CardRequests.Request req = issueRequest;
         runCard("Đang phát hành thẻ…", () -> {
             // Nap khoa cong khai admin vao the truoc -> sau nay chi admin mo khoa duoc the
             card.setAdminKey(accounts.adminPublicKey());
             String id = card.initCard(pin, info);
-            accounts.audit(session.username, "ISSUE_CARD", id, "Phát hành thẻ cho " + info.fullName);
+            accounts.audit(session.username, "ISSUE_CARD", id, "Phát hành thẻ cho " + info.fullName
+                    + (req == null ? "" : " (yêu cầu online " + req.requestCode + ")"));
             if (photo != null) {
                 card.uploadPhoto(photo);
             }
             PublicKey pub = card.getPublicKey();
             db.saveCustomer(id, info, pub);
+            if (req != null && cardRequests != null) {
+                try {
+                    if (cardRequests.markIssued(req.id, id, session.username)) {
+                        accounts.audit(session.username, "APPROVE_REQUEST", id,
+                                "Hoàn tất yêu cầu " + req.requestCode + " – " + info.fullName);
+                    }
+                } catch (Exception ex) {
+                    log("Không cập nhật được trạng thái yêu cầu " + req.requestCode + ".");
+                }
+            }
             boolean ok = card.authenticate(id, pub);
             card.logout();
             return new ConnectResult(card.getStatus(), pub, ok);
@@ -412,6 +492,7 @@ public class MainFrame extends JFrame {
                     + "\nMã PIN ban đầu đã được sinh tự động và giao cho chủ thẻ."
                     + "\nChủ thẻ nên đổi mã PIN ở tab Tài khoản chủ thẻ.", TrayIcon.MessageType.INFO, false);
             clearIssueForm();
+            loadRequests();
         });
     }
 
@@ -422,6 +503,175 @@ public class MainFrame extends JFrame {
         issuePhoto = null;
         isPhotoBox.setIcon(null);
         isPhotoBox.setText("Chưa có ảnh");
+        issueRequest = null;
+        isRequestLabel.setText(" ");
+        requestTable.clearSelection();
+    }
+
+    // ---------- Yeu cau tao the gui tu backend ----------
+
+    private static CardRequests openCardRequests(Database db) {
+        try {
+            return new CardRequests(db);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
+
+    private JComponent buildRequestPanel() {
+        JPanel panel = Ui.card("Yêu cầu tạo thẻ từ khách hàng (gửi qua web / API)");
+        panel.setLayout(new BorderLayout(0, 8));
+        Ui.styleTable(requestTable);
+        requestTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        requestTable.getColumnModel().getColumn(2).setPreferredWidth(200);
+        requestTable.getColumnModel().getColumn(5).setPreferredWidth(50);
+        requestTable.getColumnModel().getColumn(6).setPreferredWidth(150);
+        requestTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    loadSelectedRequest();
+                }
+            }
+        });
+        JScrollPane sc = new JScrollPane(requestTable);
+        sc.setPreferredSize(new Dimension(600, 150));
+        sc.setMinimumSize(new Dimension(300, 150));
+        panel.add(sc, BorderLayout.CENTER);
+
+        JButton btnLoad = Ui.button("Nạp vào form phát hành", Ui.PRIMARY);
+        btnLoad.addActionListener(e -> loadSelectedRequest());
+        JButton btnReject = Ui.button("Từ chối yêu cầu", Ui.DANGER);
+        btnReject.addActionListener(e -> rejectSelectedRequest());
+        JButton btnReload = Ui.button("Làm mới", Ui.INFO);
+        btnReload.addActionListener(e -> loadRequests());
+        requestCount.setFont(Ui.FONT);
+        requestCount.setForeground(Ui.GRAY);
+        JPanel south = new JPanel(new BorderLayout());
+        south.setOpaque(false);
+        south.add(Ui.row(btnLoad, btnReject, btnReload), BorderLayout.WEST);
+        south.add(requestCount, BorderLayout.EAST);
+        panel.add(south, BorderLayout.SOUTH);
+
+        loadRequests();
+        // Tu lam moi danh sach moi 20 giay (backend chay o tien trinh rieng, dung chung CSDL)
+        javax.swing.Timer t = new javax.swing.Timer(20_000, e -> {
+            if (isDisplayable()) {
+                loadRequests();
+            }
+        });
+        t.start();
+        return panel;
+    }
+
+    private void loadRequests() {
+        if (!session.isAdmin()) {
+            return;
+        }
+        if (cardRequests == null) {
+            requestCount.setText("Không đọc được bảng yêu cầu.");
+            return;
+        }
+        String selected = null;
+        int row = requestTable.getSelectedRow();
+        if (row >= 0 && row < pendingRequests.size()) {
+            selected = pendingRequests.get(row).requestCode;
+        }
+        try {
+            List<CardRequests.Request> list = cardRequests.listByStatus(CardRequests.PENDING);
+            pendingRequests.clear();
+            pendingRequests.addAll(list);
+            requestModel.setRowCount(0);
+            for (CardRequests.Request r : list) {
+                requestModel.addRow(new Object[]{r.requestCode, r.customerCode, r.fullName, r.phone,
+                    r.birthDate == null ? "" : r.birthDate, r.hasPhoto ? "Có" : "—", r.createdAt});
+                if (r.requestCode.equals(selected)) {
+                    int i = requestModel.getRowCount() - 1;
+                    requestTable.setRowSelectionInterval(i, i);
+                }
+            }
+            requestCount.setText(list.isEmpty() ? "Không có yêu cầu đang chờ."
+                    : list.size() + " yêu cầu đang chờ phát hành");
+        } catch (Exception e) {
+            requestCount.setText("Không đọc được danh sách yêu cầu.");
+        }
+    }
+
+    private CardRequests.Request selectedRequest() {
+        int row = requestTable.getSelectedRow();
+        if (row < 0 || row >= pendingRequests.size()) {
+            error("Hãy chọn một yêu cầu trong danh sách.");
+            return null;
+        }
+        return pendingRequests.get(row);
+    }
+
+    /** Nap thong tin + anh cua yeu cau vao form; admin kiem tra giay to roi bam Phat hanh. */
+    private void loadSelectedRequest() {
+        CardRequests.Request sel = selectedRequest();
+        if (sel == null) {
+            return;
+        }
+        try {
+            CardRequests.Request r = cardRequests.get(sel.id);
+            if (r == null || !CardRequests.PENDING.equals(r.status)) {
+                error("Yêu cầu này không còn ở trạng thái chờ.");
+                loadRequests();
+                return;
+            }
+            isCode.setText(r.customerCode);
+            isName.setText(r.fullName);
+            isDob.setText(r.birthDate == null ? "" : r.birthDate);
+            isPhone.setText(r.phone);
+            isAddress.setText(r.address == null ? "" : r.address);
+            issuePhoto = r.photo;
+            if (r.photo != null) {
+                showPhoto(isPhotoBox, r.photo, 120, 150);
+            } else {
+                isPhotoBox.setIcon(null);
+                isPhotoBox.setText("Chưa có ảnh");
+            }
+            issueRequest = r;
+            isRequestLabel.setText("Đang phát hành theo yêu cầu " + r.requestCode
+                    + " – kiểm tra giấy tờ tùy thân trước khi phát hành.");
+            log("Đã nạp yêu cầu " + r.requestCode + " (" + r.fullName + ") vào form phát hành.");
+        } catch (Exception e) {
+            error("Không đọc được yêu cầu. Vui lòng thử lại.");
+        }
+    }
+
+    private void rejectSelectedRequest() {
+        CardRequests.Request r = selectedRequest();
+        if (r == null) {
+            return;
+        }
+        String reason = JOptionPane.showInputDialog(this,
+                "Từ chối yêu cầu " + r.requestCode + " của " + r.fullName + ".\nLý do (khách hàng sẽ thấy khi tra cứu):",
+                "Từ chối yêu cầu", JOptionPane.WARNING_MESSAGE);
+        if (reason == null) {
+            return;
+        }
+        if (reason.isBlank()) {
+            error("Vui lòng nhập lý do từ chối.");
+            return;
+        }
+        try {
+            if (cardRequests.reject(r.id, reason, session.username)) {
+                accounts.audit(session.username, "REJECT_REQUEST", null,
+                        "Từ chối yêu cầu " + r.requestCode + " – " + r.fullName + ": " + reason.trim());
+                log("Đã từ chối yêu cầu " + r.requestCode + ".");
+                if (issueRequest != null && issueRequest.id == r.id) {
+                    clearIssueForm();
+                }
+            } else {
+                error("Yêu cầu này không còn ở trạng thái chờ.");
+            }
+        } catch (Exception e) {
+            error("Không cập nhật được yêu cầu. Vui lòng thử lại.");
+        }
+        loadRequests();
+        loadAdminData();
     }
 
     // =====================================================================
@@ -1095,6 +1345,8 @@ public class MainFrame extends JFrame {
             case "LOGIN": return "Đăng nhập";
             case "LOGOUT": return "Đăng xuất";
             case "ISSUE_CARD": return "Phát hành thẻ";
+            case "APPROVE_REQUEST": return "Hoàn tất yêu cầu online";
+            case "REJECT_REQUEST": return "Từ chối yêu cầu online";
             case "UNLOCK_CARD": return "Mở khóa thẻ";
             case "RESET_PIN": return "Đặt lại PIN";
             case "CREATE_ACCOUNT": return "Tạo tài khoản";

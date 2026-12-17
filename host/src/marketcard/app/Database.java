@@ -98,6 +98,8 @@ public class Database implements AutoCloseable {
     private void createSchema() throws SQLException {
         try (Statement st = conn.createStatement()) {
             st.execute("PRAGMA foreign_keys = ON");
+            // Backend (ServerMain) va may tram co the mo cung file CSDL: cho khoa thay vi bao loi ngay
+            st.execute("PRAGMA busy_timeout = 5000");
             st.execute("CREATE TABLE IF NOT EXISTS customers ("
                     + " card_id TEXT PRIMARY KEY,"
                     + " customer_code TEXT NOT NULL,"

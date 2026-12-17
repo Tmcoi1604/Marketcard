@@ -6,6 +6,7 @@ Project môn Smart Card: xây dựng **thẻ thanh toán siêu thị** gồm 2 p
 |---|---|---|
 | Applet chạy trên thẻ | [applet/src/marketcard/MarketCardApplet.java](applet/src/marketcard/MarketCardApplet.java) | Java Card (JCIDE), CLA `B0` |
 | Phần mềm máy trạm (quầy thu ngân) | [host/src/marketcard/app/](host/src/marketcard/app/) | Java Swing + `javax.smartcardio` + SQLite |
+| Backend đăng ký thẻ cho người dùng | [ApiServer.java](host/src/marketcard/app/ApiServer.java) | REST API + trang web (`com.sun.net.httpserver` có sẵn trong JDK) |
 
 ---
 
@@ -22,6 +23,7 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 - Chủ thẻ **quên PIN** → admin **đặt lại PIN** (cấp PIN mới sinh ngẫu nhiên) mà **không mất dữ liệu** trên thẻ.
 - Phần mềm **phân quyền tự động** theo tài khoản đăng nhập: **Quản trị viên** (admin) và **Nhân viên** (user).
 - Thẻ có **cặp khóa RSA** riêng: dùng để xác thực thẻ thật/giả và ký biên lai mỗi giao dịch.
+- **Người dùng tự đăng ký tạo thẻ** qua backend (web / REST API): gửi thông tin + ảnh, nhận **mã yêu cầu**, tra cứu trạng thái; admin phát hành thẻ tại quầy từ yêu cầu đó (mục 9).
 
 ## 2. Đáp ứng yêu cầu
 
@@ -37,6 +39,7 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 | Phân quyền admin / user | Đăng nhập phần mềm bằng tài khoản; vai trò lấy **tự động** từ bảng `users`. **Nhân viên**: Tài khoản chủ thẻ, Thanh toán, Nạp tiền, Lịch sử. **Quản trị viên**: thêm tab **Phát hành thẻ** và **Quản trị** (mở khóa thẻ, quản lý tài khoản, nhật ký). Quyền được kiểm tra cả ở giao diện lẫn trong lớp `Accounts`; và quan trọng nhất là **thẻ tự kiểm tra chữ ký admin**, nên tài khoản user không thể mở khóa thẻ dù sửa phần mềm hay đọc trộm file CSDL. |
 | (Yêu cầu chung) Mã hóa thông tin bằng AES, khóa từ PIN | Thông tin + ảnh mã hóa **AES-128-CBC** bằng khóa dữ liệu **DEK** ngẫu nhiên. DEK được "bọc" bằng **KEK = SHA-1(kekSalt ‖ PIN)[0..15]** ⇒ khóa AES sinh từ PIN. DEK chỉ nằm trong RAM (`TYPE_AES_TRANSIENT_DESELECT`) sau khi nhập đúng PIN. Đổi PIN chỉ cần bọc lại DEK. |
 | (Yêu cầu chung) RSA | Thẻ tự sinh **RSA-1024** khi phát hành (`KeyPair.genKeyPair`, TH6). Khóa công khai lưu vào CSDL. Khi kết nối: xác thực thẻ bằng **challenge–response**. Mỗi giao dịch thẻ **ký biên lai** (`ALG_RSA_SHA_PKCS1`), máy trạm kiểm tra chữ ký. |
+| Người dùng tự tạo thẻ qua backend | `server.bat` chạy REST API + trang web: người dùng gửi thông tin + ảnh → bảng `card_requests` (`PENDING`), nhận **mã yêu cầu** để tra cứu. Admin nạp yêu cầu vào form ở tab **Phát hành thẻ** rồi phát hành lên thẻ trắng → `ISSUED` kèm mã thẻ, hoặc **từ chối** kèm lý do. Backend không ghi thẻ, không sinh PIN nên bảo mật của thẻ giữ nguyên (mục 9). |
 | (Yêu cầu chung) Có CSDL, giao diện, demo | SQLite `host/data/marketcard.db`: khách hàng, sản phẩm, giao dịch, chi tiết hóa đơn, thông báo, tài khoản, nhật ký quản trị. Giao diện Swing: màn hình đăng nhập, 4–6 tab tùy vai trò + nhật ký APDU. |
 
 ## 3. Cấu trúc thư mục
@@ -48,6 +51,7 @@ Marketcard/
 │   └── src/marketcard/MarketCardApplet.java   ← applet Java Card (nạp vào JCIDE)
 └── host/
     ├── build.bat / run.bat                    ← biên dịch / chạy phần mềm
+    ├── server.bat                             ← chạy backend đăng ký thẻ (mục 9)
     ├── lib/                                   ← đặt sqlite-jdbc-*.jar vào đây
     ├── data/marketcard.db                     ← CSDL (tự tạo khi chạy lần đầu)
     └── src/marketcard/app/
@@ -63,6 +67,11 @@ Marketcard/
         ├── CardOpException.java  mã lỗi SW → thông báo tiếng Việt
         ├── PinGenerator.java     sinh PIN ban đầu ngẫu nhiên (SecureRandom)
         ├── PinDialog.java, Ui.java, Hex.java                giao diện / tiện ích
+        ├── ServerMain.java       điểm khởi chạy backend (không mở giao diện)
+        ├── ApiServer.java        REST API: tạo / tra cứu yêu cầu tạo thẻ
+        ├── CardRequests.java     bảng card_requests: kiểm tra dữ liệu, mã yêu cầu, trạng thái
+        ├── WebPage.java          trang web đăng ký + tra cứu (phục vụ tại "/")
+        ├── Json.java             đọc/ghi JSON tối giản (không cần thư viện ngoài)
 ```
 
 ## 4. Thiết kế applet
@@ -188,7 +197,8 @@ Dữ liệu trên thẻ được mã hóa bằng DEK, còn DEK được bọc b�
 | `notifications` | thông báo gửi tới chủ thẻ (thanh toán, từ chối, sai PIN, khóa thẻ, mở khóa, đổi PIN…) |
 | `users` | tài khoản phần mềm: tên đăng nhập, họ tên, **vai trò** (`ADMIN`/`USER`), mật khẩu băm **PBKDF2-HMAC-SHA256** có salt; với admin thêm khóa bí mật RSA đã mã hóa AES-256-GCM |
 | `admin_key` | khóa công khai RSA-1024 của admin (nạp vào thẻ khi phát hành) |
-| `audit_log` | nhật ký quản trị: đăng nhập/đăng xuất, phát hành thẻ, **mở khóa thẻ**, **đặt lại PIN** (không ghi PIN), tạo/xóa tài khoản, đổi mật khẩu |
+| `audit_log` | nhật ký quản trị: đăng nhập/đăng xuất, phát hành thẻ, **mở khóa thẻ**, **đặt lại PIN** (không ghi PIN), tạo/xóa tài khoản, đổi mật khẩu, hoàn tất / từ chối yêu cầu online |
+| `card_requests` | yêu cầu tạo thẻ người dùng gửi qua backend: mã yêu cầu, mã KH, họ tên, ngày sinh, SĐT, địa chỉ, ảnh, trạng thái (`PENDING` / `ISSUED` / `REJECTED`), mã thẻ đã phát hành, lý do từ chối, admin xử lý |
 
 Thông tin cá nhân đầy đủ chỉ nằm **trên thẻ** (đã mã hóa); CSDL chỉ giữ thông tin tối thiểu để tra cứu.
 
@@ -207,10 +217,13 @@ Lần đăng nhập đầu tiên phần mềm **bắt buộc đổi mật khẩu
 |---|:---:|:---:|
 | Tài khoản chủ thẻ, Thanh toán, Nạp tiền, Lịch sử | ✓ | ✓ |
 | Phát hành thẻ | – | ✓ |
+| Xem / nạp / từ chối yêu cầu tạo thẻ gửi qua web | – | ✓ |
 | Mở khóa thẻ bị khóa do sai PIN | – | ✓ |
 | Đặt lại PIN khi chủ thẻ quên PIN | – | ✓ |
 | Thêm / xóa tài khoản, xem nhật ký quản trị | – | ✓ |
 | Đổi mật khẩu của mình | ✓ | ✓ |
+
+Người dùng (khách hàng) **không cần tài khoản** để gửi yêu cầu tạo thẻ qua backend; tra cứu phải có đúng mã yêu cầu + số điện thoại.
 
 > ⚠️ Khóa bí mật admin chỉ nằm trong `host/data/marketcard.db`. **Mất file này = không mở khóa được các thẻ đã phát hành.** Hãy sao lưu file CSDL.
 
@@ -324,6 +337,13 @@ Tạo project mới (bản NetBeans mới, mục nằm trong nhóm **Java with A
 10. **Quên PIN**: tab **Quản trị** → **Đặt lại PIN** → xác nhận. Hệ thống sinh **PIN mới**, hiện một lần, thẻ được mở khóa.
     Tab **Tài khoản chủ thẻ** → đăng nhập bằng PIN mới: thông tin, ảnh, số dư **vẫn còn nguyên**; PIN cũ không dùng được nữa.
 11. Khung **Nhật ký APDU** ở dưới hiển thị mọi lệnh/phản hồi (dữ liệu chứa PIN được ẩn).
+12. **Người dùng tự đăng ký thẻ** (mục 9): mở cửa sổ dòng lệnh khác → `.\server.bat` → trình duyệt vào `http://localhost:8080/`.
+    Điền họ tên, ngày sinh, SĐT, ảnh → **Gửi yêu cầu tạo thẻ** → nhận mã `YC…`; ô **Tra cứu** hiện *Đang chờ phát hành tại quầy*.
+13. Trên phần mềm quầy (đăng nhập `admin`), tab **Phát hành thẻ** → khung **Yêu cầu tạo thẻ từ khách hàng** hiện yêu cầu vừa gửi
+    (tối đa 20 giây, hoặc bấm **Làm mới**) → chọn → **Nạp vào form phát hành** → thông tin + ảnh được điền sẵn.
+    Kết nối thẻ trắng → **Khởi tạo / Phát hành thẻ** → PIN hiện một lần. Tra cứu lại trên web: *Đã phát hành thẻ* + mã thẻ.
+14. Gửi thêm một yêu cầu → admin chọn → **Từ chối yêu cầu** + nhập lý do → tra cứu trên web thấy *Bị từ chối* và lý do.
+    Tab **Quản trị → Nhật ký** ghi *Hoàn tất yêu cầu online* / *Từ chối yêu cầu online*.
 
 > Khởi động lại máy ảo JCIDE sẽ tạo lại thẻ trắng (thẻ cũ trong CSDL vẫn còn, cứ phát hành thẻ mới).
 > Thẻ phát hành bằng applet cũ không có khóa admin / DEK ký gửi nên không mở khóa / đặt lại PIN được: **Build lại applet** trong JCIDE và phát hành thẻ mới.
@@ -353,6 +373,11 @@ nhưng **chỉ nối máy ảo vào đầu đọc PC/SC khi đang chạy phiên 
    không được thì tự thử các đầu đọc còn lại, và báo lỗi cụ thể của từng đầu đọc.
 
 Bấm **Stop** trong JCIDE là rút thẻ ra; khởi động lại phiên Run là thẻ trắng mới.
+
+**`server.bat` báo `Address already in use` / `BindException`**
+
+Cổng 8080 đang bị chương trình khác dùng → chạy cổng khác: `.\server.bat --port 9000`, rồi vào `http://localhost:9000/`.
+Máy khác trong LAN không vào được: cho phép cổng đó trong **Windows Defender Firewall** (Inbound Rules).
 
 **Các dòng log trong cửa sổ Output của NetBeans – không phải lỗi**
 
@@ -388,6 +413,11 @@ Sinh PIN tự động: 20.000 lần sinh đều đúng 6 chữ số, không có 
 đăng nhập → đổi PIN (PIN cũ bị từ chối, PIN mới dùng được) → đạt; nhật ký APDU không chứa PIN.
 Giao diện đã mở được với CSDL thật, ảnh chụp các tab nằm trong [docs/screenshots/](docs/screenshots/).
 
+Backend đăng ký thẻ (19/19 đạt): tạo yêu cầu, nhập sai nhiều lần không bị chặn nhầm, tên quá dài / ảnh lỗi / sai Content-Type bị từ chối,
+CORS preflight, admin thấy yêu cầu chờ, thông tin vừa bộ nhớ thẻ, đánh dấu đã phát hành (không phát hành lại lần 2), tra cứu thấy mã thẻ,
+từ chối kèm lý do, SĐT đã xử lý gửi lại được, mã yêu cầu rác trả 404. Trang web đã chạy thử gửi yêu cầu kèm ảnh + tra cứu trên trình duyệt;
+tab Phát hành thẻ nạp được yêu cầu (cả ảnh) vào form.
+
 Chưa kiểm thử giao dịch thật với máy ảo JCIDE (phần mềm đã nhận ra đầu đọc ảo `JAVACOS Virtual Contact Reader 0`).
 Nếu JCIDE báo thiếu API (vd `TYPE_AES_TRANSIENT_DESELECT`), hãy chọn phiên bản Java Card ≥ 2.2.2 trong cấu hình project.
 
@@ -396,4 +426,81 @@ Nếu JCIDE báo thiếu API (vd `TYPE_AES_TRANSIENT_DESELECT`), hãy chọn phi
 - Dùng RSA-1024/SHA-1 để tương thích JCIDE và tài liệu TH6; thẻ thật nên dùng RSA-2048/SHA-256.
 - Khi đặt lại PIN, DEK của thẻ có mặt trong RAM máy trạm của admin trong chốc lát (rồi bị xóa); hệ thống thật nên giải mã ký gửi trong HSM.
 - Khóa bí mật admin nằm trong CSDL máy trạm (đã mã hóa); hệ thống thật nên để trong thẻ admin riêng hoặc HSM.
+- Backend chạy HTTP thường (phù hợp demo / mạng LAN); triển khai thật nên đặt sau reverse proxy có **HTTPS** và xác thực SĐT bằng OTP.
 - Có thể bổ sung: lưu lịch sử giao dịch ngay trên thẻ, hạn mức thanh toán theo ngày, tích điểm thành viên.
+
+## 9. Backend cho người dùng tạo thẻ
+
+### 9.1 Luồng hoạt động
+
+```
+Người dùng (web / app)         Backend (server.bat)            Máy trạm admin (run.bat)
+──────────────────────         ────────────────────            ────────────────────────
+Điền thông tin + ảnh   ──POST──▶ kiểm tra, nén ảnh 8 KB,
+                                 sinh mã yêu cầu + mã KH  ──▶  card_requests (PENDING)
+◀── mã yêu cầu YCxxxxxxxx                                       │ tab "Phát hành thẻ":
+                                                                │ chọn yêu cầu → Nạp vào form
+Mang giấy tờ + mã đến quầy  ─────────────────────────────────▶ │ kiểm tra giấy tờ → Phát hành
+                                                                ▼ (PIN sinh ngẫu nhiên, hiện 1 lần)
+Tra cứu ──GET──▶ trạng thái ISSUED + mã thẻ  ◀──────────────── ISSUED / REJECTED (kèm lý do)
+```
+
+- Backend **không ghi thẻ và không sinh PIN**: ghi thẻ bắt buộc có đầu đọc + khóa bí mật admin tại quầy, nên mọi cơ chế bảo mật ở mục 4 giữ nguyên. Backend chỉ thay cho bước nhập tay thông tin.
+- Backend và máy trạm **dùng chung file** `host/data/marketcard.db` (đã bật `busy_timeout` để hai tiến trình không tranh khóa).
+
+### 9.2 Chạy backend
+
+```powershell
+cd F:\Marketcard\host
+.\build.bat
+.\server.bat
+```
+
+Mặc định nghe cổng **8080** → mở `http://localhost:8080/` để đăng ký / tra cứu. Tham số tùy chọn:
+`.\server.bat --port 9000 --host 127.0.0.1 --db data/marketcard.db`.
+Máy khác trong mạng LAN truy cập bằng `http://<IP máy chạy server>:8080/` (cho phép cổng trong Windows Firewall).
+
+### 9.3 API
+
+| Phương thức | Đường dẫn | Mô tả |
+|---|---|---|
+| `GET` | `/` | Trang web đăng ký tạo thẻ + tra cứu |
+| `GET` | `/api/health` | Kiểm tra server |
+| `POST` | `/api/card-requests` | Tạo yêu cầu (JSON, xem dưới) → `201` |
+| `GET` | `/api/card-requests/{mã}?phone={sđt}` | Tra cứu trạng thái (phải đúng cả mã và SĐT) |
+
+Tạo yêu cầu:
+
+```json
+POST /api/card-requests
+Content-Type: application/json
+
+{ "fullName": "Nguyễn Văn An", "birthDate": "15/03/1998", "phone": "0912345678",
+  "address": "12 Lê Lợi, Q1", "photo": "data:image/jpeg;base64,..." }
+```
+
+```json
+201 { "requestCode": "YCTTB6A6KX", "customerCode": "KH2612175217", "status": "PENDING",
+      "statusText": "Đang chờ phát hành tại quầy", "hasPhoto": true, "createdAt": "...", "message": "..." }
+```
+
+Tra cứu khi đã phát hành trả thêm `cardId`; khi bị từ chối trả thêm `reason`. Lỗi luôn có dạng `{ "error": "..." }`.
+
+| Mã | Khi nào |
+|---|---|
+| `400` | Thiếu họ tên, SĐT sai (10–11 số, bắt đầu 0), ngày sinh sai `dd/MM/yyyy`, quá dài so với bộ nhớ thẻ (224 byte), ảnh lỗi, JSON lỗi |
+| `404` | Sai mã yêu cầu hoặc SĐT |
+| `409` | SĐT đã có yêu cầu đang chờ |
+| `413` | Body > 2 MB |
+| `415` | Không phải `application/json` |
+| `429` | Một IP tạo quá 5 yêu cầu thành công trong 10 phút |
+
+Bảo vệ: chỉ lưu dữ liệu tối thiểu, ảnh được nén lại phía server (kiểm tra kích thước ảnh **trước** khi giải nén), mã yêu cầu ngẫu nhiên 8 ký tự (`SecureRandom`) và phải kèm đúng SĐT mới tra cứu được, trả lỗi 409 không làm lộ mã yêu cầu cũ. API có header CORS nên app di động / web khác gọi được.
+
+### 9.4 Admin xử lý yêu cầu
+
+Tab **Phát hành thẻ** (chỉ admin) có thêm khung **Yêu cầu tạo thẻ từ khách hàng**, tự làm mới mỗi 20 giây:
+
+- **Nạp vào form phát hành** (hoặc nhấp đúp): điền mã KH, họ tên, ngày sinh, SĐT, địa chỉ, ảnh. Admin kiểm tra giấy tờ, sửa nếu cần, rồi bấm **Khởi tạo / Phát hành thẻ** như bình thường. Phát hành xong yêu cầu chuyển `ISSUED` kèm mã thẻ, nhật ký ghi *Hoàn tất yêu cầu online*.
+- **Từ chối yêu cầu**: nhập lý do (khách thấy khi tra cứu), nhật ký ghi *Từ chối yêu cầu online*.
+- **Xóa form**: bỏ yêu cầu đang nạp, quay lại phát hành trực tiếp tại quầy.

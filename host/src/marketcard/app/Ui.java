@@ -263,6 +263,33 @@ public final class Ui {
         if (src == null) {
             throw new Exception("Không đọc được file ảnh");
         }
+        return compressPhoto(src, maxBytes);
+    }
+
+    /** Nen anh nhan tu backend (byte JPEG/PNG...) ve kich thuoc luu tren the. */
+    public static byte[] compressPhoto(byte[] data, int maxBytes) throws Exception {
+        try (javax.imageio.stream.ImageInputStream in =
+                     ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+            java.util.Iterator<javax.imageio.ImageReader> it = in == null ? null : ImageIO.getImageReaders(in);
+            if (it == null || !it.hasNext()) {
+                throw new Exception("Không đọc được file ảnh");
+            }
+            javax.imageio.ImageReader reader = it.next();
+            try {
+                reader.setInput(in, true, true);
+                // Kiem tra kich thuoc TRUOC khi giai nen (chong anh "bom" do client gui len)
+                if ((long) reader.getWidth(0) * reader.getHeight(0) > 25_000_000L) {
+                    throw new Exception("Ảnh quá lớn (tối đa 25 megapixel)");
+                }
+                BufferedImage src = reader.read(0);
+                return compressPhoto(src, maxBytes);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private static byte[] compressPhoto(BufferedImage src, int maxBytes) throws Exception {
         int maxW = 120;
         int maxH = 150;
         double scale = Math.min(1.0, Math.min((double) maxW / src.getWidth(), (double) maxH / src.getHeight()));
