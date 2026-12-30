@@ -10,7 +10,7 @@ import javax.smartcardio.ResponseAPDU;
 import javax.smartcardio.TerminalFactory;
 
 /**
- * Ket noi the qua PC/SC (dau doc that hoac dau doc ao cua JCIDE),
+ * Ket noi the qua PC/SC (dau doc that, dau doc ao cua JCIDE hoac "Oracle Java Card PCSC Reader"),
  * lam theo tai lieu Connect.pdf: terminal.connect("T=0") -> getBasicChannel().
  */
 public class PcscTransport implements CardTransport {
@@ -48,7 +48,8 @@ public class PcscTransport implements CardTransport {
 
     /**
      * Dau doc nen chon san: dau doc bao co the; neu khong co thi dau doc tiep xuc
-     * ("Contact Reader", khong phai "Contactless") - noi JCIDE thuong cam the ao.
+     * ("Contact Reader", khong phai "Contactless") - noi JCIDE thuong cam the ao;
+     * hoac dau doc "Oracle Java Card PCSC Reader" cua Oracle Java Card Simulator.
      * Luu y: dau doc ao cua JCIDE co the bao isCardPresent() = false du van ket noi duoc.
      */
     public static String preferredReader() {
@@ -56,6 +57,11 @@ public class PcscTransport implements CardTransport {
             List<CardTerminal> list = TerminalFactory.getDefault().terminals().list();
             for (CardTerminal t : list) {
                 if (isPresent(t)) {
+                    return t.getName();
+                }
+            }
+            for (CardTerminal t : list) {
+                if (isOracleSim(t)) {
                     return t.getName();
                 }
             }
@@ -79,11 +85,16 @@ public class PcscTransport implements CardTransport {
         TerminalFactory factory = TerminalFactory.getDefault();
         List<CardTerminal> terminals = factory.terminals().list();
         if (terminals.isEmpty()) {
-            throw new Exception("Không tìm thấy đầu đọc thẻ nào. Hãy chạy máy ảo JCIDE / cắm đầu đọc.");
+            throw new Exception("Không tìm thấy đầu đọc thẻ nào. Hãy chạy thẻ ảo (javacard\\3-khoi-dong-the-ao.bat hoặc JCIDE) / cắm đầu đọc.");
         }
         List<CardTerminal> order = new ArrayList<>();
         for (CardTerminal t : terminals) {
             if (t.getName().equals(readerName)) {
+                order.add(t);
+            }
+        }
+        for (CardTerminal t : terminals) {
+            if (!order.contains(t) && isOracleSim(t)) {
                 order.add(t);
             }
         }
@@ -106,13 +117,21 @@ public class PcscTransport implements CardTransport {
             }
         }
         throw new Exception("Không kết nối được thẻ ở đầu đọc nào:" + errors + "\n\n"
-                + "Kiểm tra trong JCIDE:\n"
+                + "Nếu dùng Oracle Java Card Simulator (javacard\\3-khoi-dong-the-ao.bat):\n"
+                + "  • Cửa sổ \"Oracle Java Card Simulator\" phải đang mở, script báo \"THE AO SAN SANG\".\n"
+                + "  • Đầu đọc \"Oracle Java Card PCSC Reader 0\" phải có (chạy 1-cai-dat-mot-lan.bat nếu chưa).\n"
+                + "  • Nếu báo không có applet (6A82): chạy lại 3-khoi-dong-the-ao.bat.\n"
+                + "Nếu dùng JCIDE:\n"
                 + "  1. Đã Build và bấm Run (hoặc Debug), không bấm Stop.\n"
                 + "  2. Debug Shell phải in dòng \"You can send apdu with PC/SC interface now\".\n"
                 + "     Nếu thấy \"Connect ... port failed. Please disconnect JAVACOS Virtual ...\" thì\n"
                 + "     hãy tắt chương trình khác đang giữ đầu đọc (pyApduTool, bản MarketCard khác...),\n"
                 + "     bấm Stop rồi Run lại.\n"
                 + "Sau đó bấm \"Làm mới\" và \"Kết nối\" lại.");
+    }
+
+    private static boolean isOracleSim(CardTerminal t) {
+        return t.getName().toLowerCase().contains("oracle java card");
     }
 
     private static boolean isContact(CardTerminal t) {

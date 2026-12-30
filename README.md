@@ -4,7 +4,7 @@ Project môn Smart Card: xây dựng **thẻ thanh toán siêu thị** gồm 2 p
 
 | Phần | Thư mục | Công nghệ |
 |---|---|---|
-| Applet chạy trên thẻ | [applet/src/marketcard/MarketCardApplet.java](applet/src/marketcard/MarketCardApplet.java) | Java Card (JCIDE), CLA `B0` |
+| Applet chạy trên thẻ | [applet/src/marketcard/MarketCardApplet.java](applet/src/marketcard/MarketCardApplet.java) | Java Card (JCIDE hoặc Oracle Java Card Simulator 26.1), CLA `B0` |
 | Phần mềm máy trạm (quầy thu ngân) | [host/src/marketcard/app/](host/src/marketcard/app/) | Java Swing + `javax.smartcardio` + SQLite |
 | Backend đăng ký thẻ cho người dùng | [ApiServer.java](host/src/marketcard/app/ApiServer.java) | REST API + trang web (`com.sun.net.httpserver` có sẵn trong JDK) |
 
@@ -48,7 +48,15 @@ Siêu thị phát hành cho khách hàng một thẻ thông minh dùng để **n
 Marketcard/
 ├── README.md
 ├── applet/
-│   └── src/marketcard/MarketCardApplet.java   ← applet Java Card (nạp vào JCIDE)
+│   ├── src/marketcard/MarketCardApplet.java   ← applet Java Card (nạp vào JCIDE hoặc Oracle simulator)
+│   ├── .project, .classpath, .settings/       ← project Eclipse (mục 10.4)
+│   └── *.launch                               ← lệnh External Tools trong Eclipse: khởi động thẻ ảo / nạp lại applet
+├── javacard/                                  ← chạy thẻ ảo bằng Oracle Java Card Simulator (mục 10)
+│   ├── 1-cai-dat-mot-lan.bat … 5-dung-the-ao.bat, chay-tat-ca.bat
+│   ├── env.bat                                ← đường dẫn JDK / Java Card Kit
+│   ├── marketcard.conf                        ← cấu hình converter (AID package / applet)
+│   ├── scp-keys.properties                    ← khóa SCP03 của simulator
+│   └── client/src/…/DeployMarketCard.java     ← tự nạp (load + install) applet vào simulator
 └── host/
     ├── build.bat / run.bat                    ← biên dịch / chạy phần mềm
     ├── server.bat                             ← chạy backend đăng ký thẻ (mục 9)
@@ -84,7 +92,7 @@ Marketcard/
 | Applet AID | `11 22 33 44 55 00 00` |
 | CLA | `B0` (theo Connect.pdf) |
 
-> Nếu đổi AID trong JCIDE thì sửa hằng `APPLET_AID` trong `SmartCardWork.java` cho khớp.
+> Nếu đổi AID trong JCIDE (hoặc `javacard/marketcard.conf`) thì sửa hằng `APPLET_AID` trong `SmartCardWork.java` cho khớp.
 
 ### 4.2 Bảng lệnh APDU
 
@@ -232,7 +240,8 @@ Người dùng (khách hàng) **không cần tài khoản** để gửi yêu c�
 ### 6.1 Yêu cầu
 
 - **JDK 11 trở lên** (máy đang có JDK 17 – đủ dùng).
-- **JCIDE** (máy ảo Java Card + đầu đọc ảo PC/SC) – như trong Connect.pdf.
+- **JCIDE** (máy ảo Java Card + đầu đọc ảo PC/SC) – như trong Connect.pdf,
+  **hoặc Oracle Java Card Development Kit 26.1** + driver PC/SC – xem **mục 10** (không cần JCIDE).
 - Thư viện **SQLite JDBC**: `sqlite-jdbc-3.44.1.0.jar`.
 - (Tuỳ chọn) NetBeans nếu muốn mở bằng IDE.
 
@@ -246,6 +255,8 @@ Tải 2 file từ Maven Central và đặt vào `host/lib/`:
 > Khi chạy có thể thấy cảnh báo `SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder"` – vô hại, bỏ qua.
 
 ### 6.3 Nạp applet vào JCIDE
+
+> Dùng Oracle Java Card Simulator thay JCIDE? Bỏ qua mục này, chạy `javacard\3-khoi-dong-the-ao.bat` (mục 10).
 
 1. Mở JCIDE → **File → New → Project**, đặt tên `MarketCard`.
 2. Tạo package `marketcard` với **Package AID** `1122334455 00`.
@@ -418,6 +429,9 @@ CORS preflight, admin thấy yêu cầu chờ, thông tin vừa bộ nhớ thẻ
 từ chối kèm lý do, SĐT đã xử lý gửi lại được, mã yêu cầu rác trả 404. Trang web đã chạy thử gửi yêu cầu kèm ảnh + tra cứu trên trình duyệt;
 tab Phát hành thẻ nạp được yêu cầu (cả ảnh) vào form.
 
+Oracle Java Card Simulator 26.1 (mục 10): applet chuyển đổi sang CAP bằng converter 26.1 với 0 lỗi / 0 cảnh báo;
+script `3-khoi-dong-the-ao.bat` đã chạy trên máy thật: khởi động simulator, nạp (load + install) applet và SELECT trả `9000`.
+
 Chưa kiểm thử giao dịch thật với máy ảo JCIDE (phần mềm đã nhận ra đầu đọc ảo `JAVACOS Virtual Contact Reader 0`).
 Nếu JCIDE báo thiếu API (vd `TYPE_AES_TRANSIENT_DESELECT`), hãy chọn phiên bản Java Card ≥ 2.2.2 trong cấu hình project.
 
@@ -504,3 +518,53 @@ Tab **Phát hành thẻ** (chỉ admin) có thêm khung **Yêu cầu tạo thẻ
 - **Nạp vào form phát hành** (hoặc nhấp đúp): điền mã KH, họ tên, ngày sinh, SĐT, địa chỉ, ảnh. Admin kiểm tra giấy tờ, sửa nếu cần, rồi bấm **Khởi tạo / Phát hành thẻ** như bình thường. Phát hành xong yêu cầu chuyển `ISSUED` kèm mã thẻ, nhật ký ghi *Hoàn tất yêu cầu online*.
 - **Từ chối yêu cầu**: nhập lý do (khách thấy khi tra cứu), nhật ký ghi *Từ chối yêu cầu online*.
 - **Xóa form**: bỏ yêu cầu đang nạp, quay lại phát hành trực tiếp tại quầy.
+
+## 10. Chạy bằng Oracle Java Card Simulator (thay cho JCIDE)
+
+Khi không dùng được JCIDE, thẻ ảo được chạy bằng **Oracle Java Card Development Kit 26.1** (Simulator + Tools) và driver PC/SC
+của Oracle. Phần mềm quầy (NetBeans) vẫn kết nối qua PC/SC như cũ, chỉ đổi sang đầu đọc
+**`Oracle Java Card PCSC Reader 0`** (`PcscTransport` tự ưu tiên chọn đầu đọc này).
+
+### 10.1 Yêu cầu trên máy
+
+| Thành phần | Vị trí mặc định (sửa trong `javacard\env.bat` nếu khác) |
+|---|---|
+| JDK 25 | `C:\Program Files\Java\jdk-25.0.5.1` |
+| Java Card Simulator 26.1 (giải nén) | `C:\JavaCard\simulator` |
+| Java Card Tools 26.1 (giải nén) | `C:\JavaCard\tools` |
+| Eclipse (tùy chọn, để sửa code applet) | `F:\eclipse` |
+
+### 10.2 Các script trong thư mục `javacard\`
+
+| Script | Khi nào chạy | Việc làm |
+|---|---|---|
+| `1-cai-dat-mot-lan.bat` | **Một lần duy nhất** (Windows hỏi quyền Admin → Yes) | Đặt biến `JC_HOME_SIMULATOR`/`JC_HOME_TOOLS`, nạp khóa SCP03 vào simulator, cài driver PC/SC, build CAP |
+| `3-khoi-dong-the-ao.bat` | **Mỗi lần demo** (thay cho bấm Run trong JCIDE) | Mở cửa sổ simulator (cổng 9025) và tự nạp applet (Load + Install) → báo `THE AO SAN SANG` |
+| `2-build-cap.bat` | Khi cần file CAP | `javac` + `converter` → `javacard\deliverables\marketcard\javacard\marketcard.cap` |
+| `4-nap-lai-applet.bat` | Sau khi **sửa code applet** | Build lại CAP, gỡ applet cũ, nạp bản mới (thẻ ảo về trạng thái trắng) |
+| `5-dung-the-ao.bat` | Kết thúc | Tắt simulator (mất dữ liệu thẻ ảo, giống tắt JCIDE) |
+| `chay-tat-ca.bat` | Demo không cần NetBeans | Khởi động thẻ ảo + build và mở phần mềm quầy |
+
+AID dùng: package `11 22 33 44 55 00`, applet `11 22 33 44 55 00 00` (khai báo trong `javacard\marketcard.conf`,
+trùng `SmartCardWork.APPLET_AID`). Khóa SCP03 trong `javacard\scp-keys.properties` là khóa mẫu của Oracle, chỉ dùng cho simulator.
+
+### 10.3 Quy trình demo
+
+1. Chạy `javacard\3-khoi-dong-the-ao.bat` → giữ cửa sổ **Oracle Java Card Simulator** mở.
+2. Mở NetBeans → project `host` → **Run (F6)**.
+3. Ô **Đầu đọc** đã chọn sẵn `Oracle Java Card PCSC Reader 0` → **Kết nối** → trạng thái *Thẻ trắng* → làm theo kịch bản mục 6.5.
+
+### 10.4 Sửa applet bằng Eclipse
+
+`File → Import → General → Existing Projects into Workspace` → chọn thư mục `F:\Marketcard\applet` → Finish.
+Project `MarketCardApplet` đã khai báo sẵn thư viện Java Card API 3.2 (`C:\JavaCard\tools\lib\api_classic-3.2.0.jar`) nên báo lỗi ngay khi gõ.
+Build + nạp lên thẻ ảo: **Run → External Tools →** *MarketCard - Khoi dong the ao* hoặc *MarketCard - Build va nap lai applet*.
+
+### 10.5 Lỗi thường gặp
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Không có đầu đọc `Oracle Java Card PCSC Reader 0` | Chạy lại `1-cai-dat-mot-lan.bat` (chọn Yes ở hộp thoại Admin); mở Device Manager → *Smart card readers* để kiểm tra |
+| Script báo `Khong ket noi duoc simulator` | Cửa sổ simulator bị đóng hoặc cổng 9025 bị chiếm → chạy `5-dung-the-ao.bat` rồi `3-khoi-dong-the-ao.bat` |
+| Lỗi SCP / xác thực khi nạp applet | Khóa trong `scp-keys.properties` khác khóa đã nạp vào `jcsw.exe` → chạy lại `1-cai-dat-mot-lan.bat` |
+| Phần mềm quầy báo `6A82` khi kết nối | Applet chưa được nạp (simulator vừa khởi động lại) → chạy `3-khoi-dong-the-ao.bat` |

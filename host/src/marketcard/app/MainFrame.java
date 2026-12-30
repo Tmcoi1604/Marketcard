@@ -1571,7 +1571,7 @@ public class MainFrame extends JFrame {
             log("Không tìm thấy đầu đọc thẻ. Hãy kiểm tra kết nối đầu đọc rồi bấm \"Làm mới\".");
             return;
         }
-        // Chon san dau doc phu hop (JCIDE thuong cam the ao vao "Contact Reader 0")
+        // Chon san dau doc phu hop (JCIDE: "Contact Reader 0"; Oracle simulator: "Oracle Java Card PCSC Reader 0")
         String preferred = PcscTransport.preferredReader();
         if (preferred != null) {
             cbReader.setSelectedItem(preferred);

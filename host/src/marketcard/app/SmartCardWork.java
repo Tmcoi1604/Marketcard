@@ -22,7 +22,7 @@ import javax.smartcardio.ResponseAPDU;
  */
 public class SmartCardWork {
 
-    /** AID cua applet da dang ky voi JCRE (phai trung voi AID khai bao trong JCIDE). */
+    /** AID cua applet da dang ky voi JCRE (phai trung voi AID khai bao trong JCIDE / javacard\marketcard.conf). */
     public static final byte[] APPLET_AID = {0x11, 0x22, 0x33, 0x44, 0x55, 0x00, 0x00};
 
     private static final int CLA = 0xB0;

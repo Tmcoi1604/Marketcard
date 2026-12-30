@@ -10,3 +10,9 @@ host/nbproject/private/
 host/data/
 
 *.log
+
+# Java Card: ket qua build (javacard\2-build-cap.bat) va Eclipse
+javacard/build/
+javacard/deliverables/
+javacard/client/bin/
+applet/bin/
